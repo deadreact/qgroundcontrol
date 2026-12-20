@@ -6,25 +6,29 @@
 // =============================================================================
 
 // Pattern: unsafe_active_vehicle_direct
-void unsafeDirectAccess() {
+void unsafeDirectAccess()
+{
     // DETECT: Direct call without null check
     activeVehicle()->parameterManager()->getParameter(-1, "TEST");
 }
 
 // Pattern: unsafe_active_vehicle_use
-void unsafeVariableUse() {
-    Vehicle *vehicle = MultiVehicleManager::instance()->activeVehicle();
+void unsafeVariableUse()
+{
+    Vehicle* vehicle = MultiVehicleManager::instance()->activeVehicle();
     // DETECT: Used without null check on next line
     vehicle->arm();
 }
 
-// Pattern: unsafe_get_parameter
-void unsafeParameterAccess() {
-    Vehicle *vehicle = getVehicle();
-    if (vehicle) {
-        // DETECT: getParameter result used directly
-        int value = vehicle->parameterManager()->getParameter(-1, "PARAM")->rawValue().toInt();
+// Pattern: unsafe_active_vehicle_use (a check of another variable is not a guard)
+void unsafeUseNearUnrelatedCheck(QObject* other)
+{
+    if (!other) {
+        return;
     }
+    Vehicle* vehicle = MultiVehicleManager::instance()->activeVehicle();
+    // DETECT: Used without null check on next line
+    vehicle->arm();
 }
 
 // =============================================================================
@@ -32,8 +36,9 @@ void unsafeParameterAccess() {
 // =============================================================================
 
 // Safe: Null check with early return
-void safeWithEarlyReturn() {
-    Vehicle *vehicle = MultiVehicleManager::instance()->activeVehicle();
+void safeWithEarlyReturn()
+{
+    Vehicle* vehicle = MultiVehicleManager::instance()->activeVehicle();
     if (!vehicle) {
         return;
     }
@@ -41,8 +46,9 @@ void safeWithEarlyReturn() {
 }
 
 // Safe: Null check with nullptr comparison
-void safeWithNullptrCheck() {
-    Vehicle *vehicle = MultiVehicleManager::instance()->activeVehicle();
+void safeWithNullptrCheck()
+{
+    Vehicle* vehicle = MultiVehicleManager::instance()->activeVehicle();
     if (vehicle == nullptr) {
         return;
     }
@@ -50,22 +56,31 @@ void safeWithNullptrCheck() {
 }
 
 // Safe: Null check with positive check
-void safeWithPositiveCheck() {
-    Vehicle *vehicle = MultiVehicleManager::instance()->activeVehicle();
+void safeWithPositiveCheck()
+{
+    Vehicle* vehicle = MultiVehicleManager::instance()->activeVehicle();
     if (vehicle) {
         vehicle->land();  // OK - inside if block
     }
 }
 
 // Safe: Ternary operator check
-void safeWithTernary() {
-    Vehicle *vehicle = MultiVehicleManager::instance()->activeVehicle();
+void safeWithTernary()
+{
+    Vehicle* vehicle = MultiVehicleManager::instance()->activeVehicle();
     QString name = vehicle ? vehicle->name() : "No vehicle";  // OK - ternary
 }
 
+// Safe: getParameter() never returns null (a missing parameter yields a default Fact)
+void safeWithGetParameterChain()
+{
+    int value = vehicle->parameterManager()->getParameter(-1, "PARAM")->rawValue().toInt();
+}
+
 // Safe: Parameter stored and checked
-void safeParameterAccess() {
-    Fact *param = vehicle->parameterManager()->getParameter(-1, "PARAM");
+void safeParameterAccess()
+{
+    Fact* param = vehicle->parameterManager()->getParameter(-1, "PARAM");
     if (!param) {
         qCWarning(Log) << "Parameter not found";
         return;
@@ -78,12 +93,14 @@ void safeParameterAccess() {
 // =============================================================================
 
 // Comment should be ignored
-void commentedCode() {
+void commentedCode()
+{
     // activeVehicle()->method() - this is a comment, should not detect
     /* activeVehicle()->method() - block comment */
 }
 
 // Inside string literal (this file doesn't actually check strings, but good to note)
-void stringLiteral() {
+void stringLiteral()
+{
     QString s = "activeVehicle()->method()";  // Not real code
 }

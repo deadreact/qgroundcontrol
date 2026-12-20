@@ -1,35 +1,35 @@
 #include "QGCMapPolygon.h"
-#include "QGCGeo.h"
-#include "GeoJsonHelper.h"
-#include "JsonParsing.h"
-#include "QGCQGeoCoordinate.h"
-#include "AppMessages.h"
-#include "QGCApplication.h"
-#include "QGCLoggingCategory.h"
-#include "ShapeFileHelper.h"
-#include "KMLDomDocument.h"
 
-#include <QtCore/QLineF>
 #include <QMetaMethod>
+
+#include "AppMessages.h"
+#include "JsonParsing.h"
+#include "KMLDomDocument.h"
+#include "QGCApplication.h"
+#include "QGCGeo.h"
+#include "QGCLoggingCategory.h"
+#include "QGCPlanarGeometry.h"
+#include "QGCQGeoCoordinate.h"
+#include "ShapeFileHelper.h"
 
 QGC_LOGGING_CATEGORY(QGCMapPolygonLog, "QMLControls.QGCMapPolygon")
 
 QGCMapPolygon::QGCMapPolygon(QObject* parent)
-    : QObject               (parent)
-    , _dirty                (false)
-    , _centerDrag           (false)
-    , _ignoreCenterUpdates  (false)
-    , _interactive          (false)
+    : QObject(parent)
+    , _dirty(false)
+    , _centerDrag(false)
+    , _ignoreCenterUpdates(false)
+    , _interactive(false)
 {
     _init();
 }
 
 QGCMapPolygon::QGCMapPolygon(const QGCMapPolygon& other, QObject* parent)
-    : QObject               (parent)
-    , _dirty                (false)
-    , _centerDrag           (false)
-    , _ignoreCenterUpdates  (false)
-    , _interactive          (false)
+    : QObject(parent)
+    , _dirty(false)
+    , _centerDrag(false)
+    , _ignoreCenterUpdates(false)
+    , _interactive(false)
 {
     *this = other;
 
@@ -50,10 +50,9 @@ void QGCMapPolygon::_init(void)
         emit centerChanged(_center);
     });
 
-    connect(this, &QGCMapPolygon::pathChanged,  this, &QGCMapPolygon::_updateCenter);
+    connect(this, &QGCMapPolygon::pathChanged, this, &QGCMapPolygon::_updateCenter);
     connect(this, &QGCMapPolygon::countChanged, this, &QGCMapPolygon::isValidChanged);
     connect(this, &QGCMapPolygon::countChanged, this, &QGCMapPolygon::isEmptyChanged);
-
 }
 
 const QGCMapPolygon& QGCMapPolygon::operator=(const QGCMapPolygon& other)
@@ -62,7 +61,7 @@ const QGCMapPolygon& QGCMapPolygon::operator=(const QGCMapPolygon& other)
 
     QVariantList vertices = other.path();
     QList<QGeoCoordinate> rgCoord;
-    for (const QVariant& vertexVar: vertices) {
+    for (const QVariant& vertexVar : vertices) {
         rgCoord.append(vertexVar.value<QGeoCoordinate>());
     }
     appendVertices(rgCoord);
@@ -162,7 +161,7 @@ QPolygonF QGCMapPolygon::_toPolygonF(void) const
     QPolygonF polygon;
 
     if (_polygonPath.count() > 2) {
-        for (int i=0; i<_polygonPath.count(); i++) {
+        for (int i = 0; i < _polygonPath.count(); i++) {
             polygon.append(_pointFFromCoord(_polygonPath[i].value<QGeoCoordinate>()));
         }
     }
@@ -183,7 +182,7 @@ void QGCMapPolygon::setPath(const QList<QGeoCoordinate>& path)
 {
     _polygonPath.clear();
     _polygonModel.clearAndDeleteContents();
-    for(const QGeoCoordinate& coord: path) {
+    for (const QGeoCoordinate& coord : path) {
         _polygonPath.append(QVariant::fromValue(coord));
         _polygonModel.append(new QGCQGeoCoordinate(coord, this));
     }
@@ -197,7 +196,7 @@ void QGCMapPolygon::setPath(const QVariantList& path)
     _polygonPath = path;
 
     _polygonModel.clearAndDeleteContents();
-    for (int i=0; i<_polygonPath.count(); i++) {
+    for (int i = 0; i < _polygonPath.count(); i++) {
         _polygonModel.append(new QGCQGeoCoordinate(_polygonPath[i].value<QGeoCoordinate>(), this));
     }
 
@@ -209,7 +208,7 @@ void QGCMapPolygon::saveToJson(QJsonObject& json)
 {
     QJsonValue jsonValue;
 
-    GeoJsonHelper::saveGeoCoordinateArray(_polygonPath, false /* writeAltitude*/, jsonValue);
+    JsonParsing::saveGeoCoordinateArray(_polygonPath, false /* writeAltitude*/, jsonValue);
     json.insert(jsonPolygonKey, jsonValue);
     setDirty(false);
 }
@@ -227,11 +226,11 @@ bool QGCMapPolygon::loadFromJson(const QJsonObject& json, bool required, QString
         return true;
     }
 
-    if (!GeoJsonHelper::loadGeoCoordinateArray(json[jsonPolygonKey], false /* altitudeRequired */, _polygonPath, errorString)) {
+    if (!JsonParsing::loadGeoCoordinateArray(json[jsonPolygonKey], false /* altitudeRequired */, _polygonPath, errorString)) {
         return false;
     }
 
-    for (int i=0; i<_polygonPath.count(); i++) {
+    for (int i = 0; i < _polygonPath.count(); i++) {
         _polygonModel.append(new QGCQGeoCoordinate(_polygonPath[i].value<QGeoCoordinate>(), this));
     }
 
@@ -245,7 +244,7 @@ QList<QGeoCoordinate> QGCMapPolygon::coordinateList(void) const
 {
     QList<QGeoCoordinate> coords;
 
-    for (int i=0; i<_polygonPath.count(); i++) {
+    for (int i = 0; i < _polygonPath.count(); i++) {
         coords.append(_polygonPath[i].value<QGeoCoordinate>());
     }
 
@@ -273,7 +272,7 @@ void QGCMapPolygon::splitPolygonSegment(int vertexIndex)
         _polygonPath.insert(nextIndex, QVariant::fromValue(newVertex));
         emit pathChanged();
         if (0 <= _selectedVertexIndex && vertexIndex < _selectedVertexIndex) {
-            selectVertex(_selectedVertexIndex+1);
+            selectVertex(_selectedVertexIndex + 1);
         }
     }
 }
@@ -301,7 +300,7 @@ void QGCMapPolygon::appendVertices(const QList<QGeoCoordinate>& coordinates)
     QList<QObject*> objects;
 
     beginReset();
-    for (const QGeoCoordinate& coordinate: coordinates) {
+    for (const QGeoCoordinate& coordinate : coordinates) {
         objects.append(new QGCQGeoCoordinate(coordinate, this));
         _polygonPath.append(QVariant::fromValue(coordinate));
     }
@@ -318,7 +317,7 @@ void QGCMapPolygon::appendVertices(const QList<QGeoCoordinate>& coordinates)
 void QGCMapPolygon::appendVertices(const QVariantList& varCoords)
 {
     QList<QGeoCoordinate> rgCoords;
-    for (const QVariant& varCoord: varCoords) {
+    for (const QVariant& varCoord : varCoords) {
         rgCoords.append(varCoord.value<QGeoCoordinate>());
     }
     appendVertices(rgCoords);
@@ -345,11 +344,11 @@ void QGCMapPolygon::removeVertex(int vertexIndex)
 
     QObject* coordObj = _polygonModel.removeAt(vertexIndex);
     coordObj->deleteLater();
-    if(vertexIndex == _selectedVertexIndex) {
+    if (vertexIndex == _selectedVertexIndex) {
         selectVertex(-1);
     } else if (vertexIndex < _selectedVertexIndex) {
         selectVertex(_selectedVertexIndex - 1);
-    } // else do nothing - keep current selected vertex
+    }  // else do nothing - keep current selected vertex
 
     _polygonPath.removeAt(vertexIndex);
     emit pathChanged();
@@ -412,7 +411,7 @@ void QGCMapPolygon::setCenter(QGeoCoordinate newCenter)
         double distance = _center.distanceTo(newCenter);
         double azimuth = _center.azimuthTo(newCenter);
 
-        for (int i=0; i<count(); i++) {
+        for (int i = 0; i < count(); i++) {
             QGeoCoordinate oldVertex = _polygonPath[i].value<QGeoCoordinate>();
             QGeoCoordinate newVertex = oldVertex.atDistanceAndAzimuth(distance, azimuth);
             adjustVertex(i, newVertex);
@@ -492,12 +491,12 @@ QGeoCoordinate QGCMapPolygon::vertexCoordinate(int vertex) const
 
 QList<QPointF> QGCMapPolygon::nedPolygon(void) const
 {
-    QList<QPointF>  nedPolygon;
+    QList<QPointF> nedPolygon;
 
     if (count() > 0) {
-        QGeoCoordinate  tangentOrigin = vertexCoordinate(0);
+        QGeoCoordinate tangentOrigin = vertexCoordinate(0);
 
-        for (int i=0; i<_polygonModel.count(); i++) {
+        for (int i = 0; i < _polygonModel.count(); i++) {
             double y, x, down;
             QGeoCoordinate vertex = vertexCoordinate(i);
             if (i == 0) {
@@ -513,59 +512,35 @@ QList<QPointF> QGCMapPolygon::nedPolygon(void) const
     return nedPolygon;
 }
 
-
-void QGCMapPolygon::offset(double distance)
+bool QGCMapPolygon::offset(double distance)
 {
-    QList<QGeoCoordinate> rgNewPolygon;
+    if (count() <= 2) {
+        return false;
+    }
 
-    // I'm sure there is some beautiful famous algorithm to do this, but here is a brute force method
+    const QList<QPointF> nedVertices = nedPolygon();
+    const QList<QPolygonF> offsetPolygons = QGCPlanarGeometry::offsetPolygon(QPolygonF(nedVertices), distance);
+    if (offsetPolygons.size() != 1) {
+        qCWarning(QGCMapPolygonLog) << "Polygon offset by" << distance << "produced" << offsetPolygons.size() << "polygons";
+        return false;
+    }
 
-    if (count() > 2) {
-        // Convert the polygon to NED
-        QList<QPointF> rgNedVertices = nedPolygon();
-
-        // Walk the edges, offsetting by the specified distance
-        QList<QLineF> rgOffsetEdges;
-        for (int i=0; i<rgNedVertices.count(); i++) {
-            int     lastIndex = i == rgNedVertices.count() - 1 ? 0 : i + 1;
-            QLineF  offsetEdge;
-            QLineF  originalEdge(rgNedVertices[i], rgNedVertices[lastIndex]);
-
-            QLineF workerLine = originalEdge;
-            workerLine.setLength(distance);
-            workerLine.setAngle(workerLine.angle() - 90.0);
-            offsetEdge.setP1(workerLine.p2());
-
-            workerLine.setPoints(originalEdge.p2(), originalEdge.p1());
-            workerLine.setLength(distance);
-            workerLine.setAngle(workerLine.angle() + 90.0);
-            offsetEdge.setP2(workerLine.p2());
-
-            rgOffsetEdges.append(offsetEdge);
-        }
-
-        // Intersect the offset edges to generate new vertices
-        QPointF         newVertex;
-        QGeoCoordinate  tangentOrigin = vertexCoordinate(0);
-        for (int i=0; i<rgOffsetEdges.count(); i++) {
-            int prevIndex = i == 0 ? rgOffsetEdges.count() - 1 : i - 1;
-            auto intersect = rgOffsetEdges[prevIndex].intersects(rgOffsetEdges[i], &newVertex);
-            if (intersect == QLineF::NoIntersection) {
-                // FIXME: Better error handling?
-                qCWarning(QGCMapPolygonLog, "Intersection failed");
-                return;
-            }
-            QGeoCoordinate coord;
-            QGCGeo::convertNedToGeo(newVertex.y(), newVertex.x(), 0, tangentOrigin, coord);
-            rgNewPolygon.append(coord);
-        }
+    QList<QGeoCoordinate> newPolygon;
+    const QGeoCoordinate tangentOrigin = vertexCoordinate(0);
+    newPolygon.reserve(offsetPolygons.first().size());
+    for (const QPointF& vertex : offsetPolygons.first()) {
+        QGeoCoordinate coordinate;
+        QGCGeo::convertNedToGeo(vertex.y(), vertex.x(), 0, tangentOrigin, coordinate);
+        newPolygon.append(coordinate);
     }
 
     // Update internals
     beginReset();
     clear();
-    appendVertices(rgNewPolygon);
+    appendVertices(newPolygon);
     endReset();
+
+    return true;
 }
 
 bool QGCMapPolygon::loadKMLOrSHPFile(const QString& file)
@@ -600,14 +575,46 @@ double QGCMapPolygon::area(void) const
 
     double coveredArea = 0.0;
     QList<QPointF> nedVertices = nedPolygon();
-    for (int i=0; i<nedVertices.count(); i++) {
+    for (int i = 0; i < nedVertices.count(); i++) {
         if (i != 0) {
-            coveredArea += nedVertices[i - 1].x() * nedVertices[i].y() - nedVertices[i].x() * nedVertices[i -1].y();
+            coveredArea += nedVertices[i - 1].x() * nedVertices[i].y() - nedVertices[i].x() * nedVertices[i - 1].y();
         } else {
             coveredArea += nedVertices.last().x() * nedVertices[i].y() - nedVertices[i].x() * nedVertices.last().y();
         }
     }
     return 0.5 * fabs(coveredArea);
+}
+
+bool QGCMapPolygon::isClockwise() const
+{
+    double sum = 0;
+    for (int i = 0; i < _polygonPath.count(); i++) {
+        QGeoCoordinate coord1 = _polygonPath[i].value<QGeoCoordinate>();
+        QGeoCoordinate coord2 = (i == _polygonPath.count() - 1) ? _polygonPath[0].value<QGeoCoordinate>() : _polygonPath[i + 1].value<QGeoCoordinate>();
+
+        sum += (coord2.longitude() - coord1.longitude()) * (coord2.latitude() + coord1.latitude());
+    }
+    return sum >= 0.0;
+}
+
+QGCMapPolygon::DefaultShape QGCMapPolygon::defaultShape(const QGeoCoordinate& topLeft, const QGeoCoordinate& bottomRight)
+{
+    const QGeoCoordinate topRight(topLeft.latitude(), bottomRight.longitude());
+    const QGeoCoordinate bottomLeft(bottomRight.latitude(), topLeft.longitude());
+    const double halfWidthMeters = topLeft.distanceTo(topRight) / 2.0;
+    const double halfHeightMeters = topLeft.distanceTo(bottomLeft) / 2.0;
+    const QGeoCoordinate center(topLeft.atDistanceAndAzimuth(halfHeightMeters, 180).latitude(), topLeft.atDistanceAndAzimuth(halfWidthMeters, 90).longitude());
+
+    return {center, qMin(halfWidthMeters * 0.75, 1500.0), qMin(halfHeightMeters * 0.75, 1500.0)};
+}
+
+QVariantMap QGCMapPolygon::defaultShapeForBounds(const QGeoCoordinate& topLeft, const QGeoCoordinate& bottomRight)
+{
+    const DefaultShape shape = defaultShape(topLeft, bottomRight);
+
+    return {{QStringLiteral("center"), QVariant::fromValue(shape.center)},
+            {QStringLiteral("halfWidth"), shape.halfWidthMeters},
+            {QStringLiteral("halfHeight"), shape.halfHeightMeters}};
 }
 
 void QGCMapPolygon::verifyClockwiseWinding(void)
@@ -616,19 +623,11 @@ void QGCMapPolygon::verifyClockwiseWinding(void)
         return;
     }
 
-    double sum = 0;
-    for (int i=0; i<_polygonPath.count(); i++) {
-        QGeoCoordinate coord1 = _polygonPath[i].value<QGeoCoordinate>();
-        QGeoCoordinate coord2 = (i == _polygonPath.count() - 1) ? _polygonPath[0].value<QGeoCoordinate>() : _polygonPath[i+1].value<QGeoCoordinate>();
-
-        sum += (coord2.longitude() - coord1.longitude()) * (coord2.latitude() + coord1.latitude());
-    }
-
-    if (sum < 0.0) {
+    if (!isClockwise()) {
         // Winding is counter-clockwise and needs reversal
 
         QList<QGeoCoordinate> rgReversed;
-        for (const QVariant& varCoord: _polygonPath) {
+        for (const QVariant& varCoord : _polygonPath) {
             rgReversed.prepend(varCoord.value<QGeoCoordinate>());
         }
 
@@ -700,7 +699,8 @@ void QGCMapPolygon::setTraceMode(bool traceMode)
     }
 }
 
-void QGCMapPolygon::setShowAltColor(bool showAltColor){
+void QGCMapPolygon::setShowAltColor(bool showAltColor)
+{
     if (showAltColor != _showAltColor) {
         _showAltColor = showAltColor;
         emit showAltColorChanged(showAltColor);
@@ -709,14 +709,20 @@ void QGCMapPolygon::setShowAltColor(bool showAltColor){
 
 void QGCMapPolygon::selectVertex(int index)
 {
-    if(index == _selectedVertexIndex) return;   // do nothing
+    if (index == _selectedVertexIndex) {
+        return;  // do nothing
+    }
 
-    if(-1 <= index && index < count()) {
+    if (-1 <= index && index < count()) {
         _selectedVertexIndex = index;
     } else {
-        qCWarning(QGCMapPolygonLog) << QString("QGCMapPolygon: Selected vertex index (%1) is out of bounds! "
-                              "Polygon vertices indexes range is [%2..%3].").arg(index).arg(0).arg(count()-1);
-        _selectedVertexIndex = -1;   // deselect vertex
+        qCWarning(QGCMapPolygonLog) << QString(
+                                           "QGCMapPolygon: Selected vertex index (%1) is out of bounds! "
+                                           "Polygon vertices indexes range is [%2..%3].")
+                                           .arg(index)
+                                           .arg(0)
+                                           .arg(count() - 1);
+        _selectedVertexIndex = -1;  // deselect vertex
     }
 
     emit selectedVertexChanged(_selectedVertexIndex);

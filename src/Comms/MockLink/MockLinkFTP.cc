@@ -1,15 +1,19 @@
 #include "MockLinkFTP.h"
-#include "MockLink.h"
-#include "QGCLoggingCategory.h"
+
+#include <cerrno>
 
 #include <QtCore/QDataStream>
 #include <QtCore/QDir>
 #include <QtCore/QTemporaryFile>
 #include <QtCore/QThread>
+#include <QtCore/QTimer>
+
+#include "MockLink.h"
+#include "QGCLoggingCategory.h"
 
 QGC_LOGGING_CATEGORY(MockLinkFTPLog, "Comms.MockLink.MockLinkFTP")
 
-MockLinkFTP::MockLinkFTP(uint8_t systemIdServer, uint8_t componentIdServer, MockLink *mockLink)
+MockLinkFTP::MockLinkFTP(quint32 systemIdServer, uint8_t componentIdServer, MockLink* mockLink)
     : QObject(mockLink)
     , _systemIdServer(systemIdServer)
     , _componentIdServer(componentIdServer)
@@ -23,12 +27,12 @@ MockLinkFTP::~MockLinkFTP()
     if (!_paramPckTempFile.isEmpty()) {
         QFile::remove(_paramPckTempFile);
     }
-    for (const QString &tempPath : std::as_const(_logFileTempPaths)) {
+    for (const QString& tempPath : std::as_const(_logFileTempPaths)) {
         QFile::remove(tempPath);
     }
 }
 
-void MockLinkFTP::ensureNullTemination(MavlinkFTP::Request *request)
+void MockLinkFTP::ensureNullTemination(MavlinkFTP::Request* request)
 {
     if (request->hdr.size < sizeof(request->data)) {
         request->data[request->hdr.size] = '\0';
@@ -37,7 +41,7 @@ void MockLinkFTP::ensureNullTemination(MavlinkFTP::Request *request)
     }
 }
 
-void MockLinkFTP::_listCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber, bool withTime)
+void MockLinkFTP::_listCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber, bool withTime)
 {
     MavlinkFTP::Request ackResponse{};
     ensureNullTemination(request);
@@ -47,12 +51,13 @@ void MockLinkFTP::_listCommand(uint8_t senderSystemId, uint8_t senderComponentId
 
     if (withTime && !_listDirectoryWithTimeSupported) {
         // Simulate a server which doesn't implement the command. The client should fall back to kCmdListDirectory.
-        _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrUnknownCommand, outgoingSeqNumber, listOpCode);
+        _sendNak(senderSystemId, senderComponentId, _listDirectoryWithTimeNakError, outgoingSeqNumber, listOpCode);
         return;
     }
 
-    // We support the root path and the @MAV_LOG virtual log directory
+    // We support the root path and the @MAV_LOG virtual log directory tree
     const QString path = reinterpret_cast<char*>(&request->data[0]);
+    const QString logPrefix = QStringLiteral("@MAV_LOG/");
     QStringList entries;
     if (path.isEmpty() || path == QStringLiteral("/")) {
         // Default mock listing: 6 fixed entries
@@ -63,14 +68,15 @@ void MockLinkFTP::_listCommand(uint8_t senderSystemId, uint8_t senderComponentId
             }
             entries.append(entry);
         }
-    } else if ((path == QStringLiteral("@MAV_LOG")) || (path == QStringLiteral("@MAV_LOG/"))) {
-        for (const LogFile &logFile : std::as_const(_logFiles)) {
-            QString entry = QStringLiteral("F%1\t%2").arg(logFile.name).arg(logFile.size);
-            if (withTime) {
-                entry += QStringLiteral("\t%1").arg(logFile.mtime);
-            }
-            entries.append(entry);
+    } else if ((path == QStringLiteral("@MAV_LOG")) || path.startsWith(logPrefix)) {
+        const QString subdir = path.mid(logPrefix.length());
+        const std::optional<QStringList> logEntries = _logDirectoryEntries(subdir, withTime);
+        if (!logEntries) {
+            qCDebug(MockLinkFTPLog) << "list of unknown @MAV_LOG directory:" << path;
+            _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrFail, outgoingSeqNumber, listOpCode);
+            return;
         }
+        entries = *logEntries;
     } else {
         _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrFail, outgoingSeqNumber, listOpCode);
         return;
@@ -104,7 +110,7 @@ void MockLinkFTP::_listCommand(uint8_t senderSystemId, uint8_t senderComponentId
     // Entry format is "F<name>\t<size>", plus a trailing "\t<modification time>" for kCmdListDirectoryWithTime.
     // MockLink sends up to two directory entries per packet.
     if (request->hdr.offset < static_cast<uint32_t>(entries.count())) {
-        char *bufPtr = reinterpret_cast<char*>(&ackResponse.data[0]);
+        char* bufPtr = reinterpret_cast<char*>(&ackResponse.data[0]);
         for (uint32_t index = request->hdr.offset; (index < request->hdr.offset + 2) && (index < static_cast<uint32_t>(entries.count())); index++) {
             const QByteArray dirEntry = entries[static_cast<qsizetype>(index)].toUtf8();
             if (ackResponse.hdr.size + dirEntry.length() + 1 > static_cast<int>(sizeof(ackResponse.data))) {
@@ -123,7 +129,7 @@ void MockLinkFTP::_listCommand(uint8_t senderSystemId, uint8_t senderComponentId
     _sendResponse(senderSystemId, senderComponentId, &ackResponse, outgoingSeqNumber);
 }
 
-void MockLinkFTP::_openCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_openCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
     MavlinkFTP::Request response{};
     ensureNullTemination(request);
@@ -133,9 +139,11 @@ void MockLinkFTP::_openCommand(uint8_t senderSystemId, uint8_t senderComponentId
 
     const uint16_t outgoingSeqNumber = _nextSeqNumber(seqNumber);
 
-    const size_t cchPath = strnlen(reinterpret_cast<char*>(request->data), sizeof(request->data));
-    Q_ASSERT(cchPath != sizeof(request->data));
-    Q_UNUSED(cchPath); // Fix initialized-but-not-referenced warning on release builds
+    if (_singleSessionEnforced && _currentFile.isOpen()) {
+        qCDebug(MockLinkFTPLog) << "MockLinkFTP: OpenFileRO while session open, NAK No Sessions Available";
+        _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrNoSessionsAvailable, outgoingSeqNumber, MavlinkFTP::kCmdOpenFileRO);
+        return;
+    }
 
     _currentFile.close();
 
@@ -144,15 +152,19 @@ void MockLinkFTP::_openCommand(uint8_t senderSystemId, uint8_t senderComponentId
     if (path.startsWith(sizePrefix)) {
         const QString sizeString = path.right(path.length() - sizePrefix.length());
         tmpFilename = _createTestTempFile(sizeString.toInt());
-    } else if (path == "/general.json") {
+    } else if (path == "/general.json" || path == "general.json") {
         tmpFilename = QStringLiteral(":MockLink/General.MetaData.json");
-    } else if (path == "/general.json.xz") {
+    } else if (path == "/general.json.xz" || path == "general.json.xz") {
         tmpFilename = QStringLiteral(":MockLink/General.MetaData.json.xz");
-    } else if (path == "/parameter.json") {
+    } else if (path == "/parameter.json" || path == "parameter.json") {
         tmpFilename = QStringLiteral(":MockLink/Parameter.MetaData.json");
-    } else if (path == "/parameter.json.xz") {
+    } else if (path == "/parameter.json.xz" || path == "parameter.json.xz") {
         tmpFilename = QStringLiteral(":MockLink/Parameter.MetaData.json.xz");
     } else if (path == "@PARAM/param.pck" || path.startsWith("@PARAM/param.pck?")) {
+        if (!_paramPckEnabled) {
+            _sendNakErrno(senderSystemId, senderComponentId, ENOENT, outgoingSeqNumber, MavlinkFTP::kCmdOpenFileRO);
+            return;
+        }
         const bool withDefaults = path.contains(QStringLiteral("withdefaults=1"));
         tmpFilename = _generateParamPck(withDefaults);
     } else if (path.startsWith(QStringLiteral("@MAV_LOG/"))) {
@@ -180,10 +192,11 @@ void MockLinkFTP::_openCommand(uint8_t senderSystemId, uint8_t senderComponentId
     // Ardupilot sends constant wrong file size for parameter file due to dynamic on the fly generation
     response.openFileLength = ((path == "@PARAM/param.pck" || path.startsWith("@PARAM/param.pck?")) ? qPow(1024, 2) : _currentFile.size());
 
+    _openFileROCount++;
     _sendResponse(senderSystemId, senderComponentId, &response, outgoingSeqNumber);
 }
 
-void MockLinkFTP::_createFileCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_createFileCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
     ensureNullTemination(request);
 
@@ -208,7 +221,7 @@ void MockLinkFTP::_createFileCommand(uint8_t senderSystemId, uint8_t senderCompo
     _sendResponse(senderSystemId, senderComponentId, &response, outgoingSeqNumber);
 }
 
-void MockLinkFTP::_openFileWOCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_openFileWOCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
     ensureNullTemination(request);
 
@@ -233,12 +246,20 @@ void MockLinkFTP::_openFileWOCommand(uint8_t senderSystemId, uint8_t senderCompo
     _sendResponse(senderSystemId, senderComponentId, &response, outgoingSeqNumber);
 }
 
-void MockLinkFTP::_readCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_readCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
-    MavlinkFTP::Request	response{};
+    MavlinkFTP::Request response{};
     const uint16_t outgoingSeqNumber = _nextSeqNumber(seqNumber);
+    _readFileCount++;
+    _lastReadFileRequestSize = request->hdr.size;
 
     if (request->hdr.session != _sessionId) {
+        _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrInvalidSession, outgoingSeqNumber, MavlinkFTP::kCmdReadFile);
+        return;
+    }
+
+    if (!_currentFile.isOpen()) {
+        qCDebug(MockLinkFTPLog) << "MockLinkFTP: ReadFile with no open session, NAK Invalid Session";
         _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrInvalidSession, outgoingSeqNumber, MavlinkFTP::kCmdReadFile);
         return;
     }
@@ -263,13 +284,17 @@ void MockLinkFTP::_readCommand(uint8_t senderSystemId, uint8_t senderComponentId
         return;
     }
 
-    const uint8_t cBytesToRead = static_cast<uint8_t>(qMin(static_cast<qint64>(sizeof(response.data)), _currentFile.size() - readOffset));
+    // ArduPilot semantics: size 0 means the full payload, larger requests are clamped to it
+    const qint64 maxRead = qMin<qint64>(request->hdr.size ? request->hdr.size : sizeof(response.data), sizeof(response.data));
+    const uint8_t cBytesToRead = static_cast<uint8_t>(qMin(maxRead, _currentFile.size() - readOffset));
     (void) _currentFile.seek(readOffset);
     const QByteArray bytes = _currentFile.read(cBytesToRead);
-    (void) memcpy(response.data, bytes.constData(), cBytesToRead);
-
-    // We should always have written something, otherwise there is something wrong with the code above
-    Q_ASSERT(cBytesToRead);
+    if (cBytesToRead == 0 || bytes.size() != cBytesToRead) {
+        qCWarning(MockLinkFTPLog) << "MockLinkFTP: ReadFile failed to read requested bytes" << cBytesToRead << bytes.size();
+        _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrFail, outgoingSeqNumber, MavlinkFTP::kCmdReadFile);
+        return;
+    }
+    (void) memcpy(response.data, bytes.constData(), bytes.size());
 
     response.hdr.session = _sessionId;
     response.hdr.size = cBytesToRead;
@@ -280,7 +305,7 @@ void MockLinkFTP::_readCommand(uint8_t senderSystemId, uint8_t senderComponentId
     _sendResponse(senderSystemId, senderComponentId, &response, outgoingSeqNumber);
 }
 
-void MockLinkFTP::_removeFileCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_removeFileCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
     ensureNullTemination(request);
     const QString path = reinterpret_cast<char*>(request->data);
@@ -308,8 +333,10 @@ void MockLinkFTP::_removeFileCommand(uint8_t senderSystemId, uint8_t senderCompo
     _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrFailFileNotFound, outgoingSeqNumber, MavlinkFTP::kCmdRemoveFile);
 }
 
-void MockLinkFTP::_burstReadCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_burstReadCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
+    _lastBurstReadRequestSize = request->hdr.size;
+
     if (_burstReadDelayMs > 0) {
         QThread::msleep(_burstReadDelayMs);
     }
@@ -322,18 +349,37 @@ void MockLinkFTP::_burstReadCommand(uint8_t senderSystemId, uint8_t senderCompon
         return;
     }
 
+    if (!_currentFile.isOpen()) {
+        qCDebug(MockLinkFTPLog) << "MockLinkFTP: BurstReadFile with no open session, NAK Invalid Session";
+        _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrInvalidSession, outgoingSeqNumber, MavlinkFTP::kCmdBurstReadFile);
+        return;
+    }
+
+    if (_errMode == errModeNoSecondResponse) {
+        return;
+    }
+
     constexpr int burstMax = 10;
     int burstCount = 1;
     uint32_t burstOffset = request->hdr.offset;
+    // ArduPilot semantics: size 0 means the full payload, larger requests are clamped to it
+    const qint64 maxRead = qMin<qint64>(request->hdr.size ? request->hdr.size : sizeof(response.data), sizeof(response.data));
+    MavlinkFTP::Request reorderedResponse{};
+    uint16_t reorderedSeqNumber = 0;
+    bool haveReorderedResponse = false;
 
     while ((burstOffset < _currentFile.size()) && (burstCount++ < burstMax)) {
         _currentFile.seek(burstOffset);
 
-        const uint8_t cBytes = static_cast<uint8_t>(qMin(static_cast<qint64>(sizeof(response.data)), _currentFile.size() - burstOffset));
+        const uint8_t cBytes = static_cast<uint8_t>(qMin(maxRead, _currentFile.size() - burstOffset));
         const QByteArray bytes = _currentFile.read(cBytes);
-        Q_ASSERT(cBytes); // We should always have written something, otherwise there is something wrong with the code above
+        if (cBytes == 0 || bytes.size() != cBytes) {
+            qCWarning(MockLinkFTPLog) << "MockLinkFTP: BurstReadFile failed to read requested bytes" << cBytes << bytes.size();
+            _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrFail, outgoingSeqNumber, MavlinkFTP::kCmdBurstReadFile);
+            return;
+        }
 
-        (void) memcpy(response.data, bytes.constData(), cBytes);
+        (void) memcpy(response.data, bytes.constData(), bytes.size());
 
         response.hdr.session = _sessionId;
         response.hdr.size = cBytes;
@@ -342,19 +388,40 @@ void MockLinkFTP::_burstReadCommand(uint8_t senderSystemId, uint8_t senderCompon
         response.hdr.req_opcode = MavlinkFTP::kCmdBurstReadFile;
         response.hdr.burstComplete = (burstCount == burstMax) ? 1 : 0;
 
-        _sendResponse(senderSystemId, senderComponentId, &response, outgoingSeqNumber);
+        if (_dropBurstPacketPending && (burstOffset == _dropBurstPacketOffset)) {
+            qCDebug(MockLinkFTPLog) << "MockLinkFTP: dropping burst packet at offset" << burstOffset;
+            _dropBurstPacketPending = false;
+        } else if (_reorderBurstPacketPending && (burstOffset == _reorderBurstPacketOffset)) {
+            qCDebug(MockLinkFTPLog) << "MockLinkFTP: holding back burst packet at offset" << burstOffset;
+            _reorderBurstPacketPending = false;
+            reorderedResponse = response;
+            reorderedSeqNumber = outgoingSeqNumber;
+            haveReorderedResponse = true;
+        } else {
+            _sendResponse(senderSystemId, senderComponentId, &response, outgoingSeqNumber);
+        }
 
         outgoingSeqNumber = _nextSeqNumber(outgoingSeqNumber);
         burstOffset += cBytes;
+    }
+
+    if (haveReorderedResponse) {
+        _sendResponse(senderSystemId, senderComponentId, &reorderedResponse, reorderedSeqNumber);
     }
 
     if (burstOffset >= _currentFile.size()) {
         // Burst is fully complete
         _sendNak(senderSystemId, senderComponentId, MavlinkFTP::kErrEOF, outgoingSeqNumber, MavlinkFTP::kCmdBurstReadFile);
     }
+
+    if ((_expireSessionAfterBursts > 0) && (++_burstsServed >= _expireSessionAfterBursts)) {
+        qCDebug(MockLinkFTPLog) << "MockLinkFTP: expiring session after burst" << _burstsServed;
+        _currentFile.close();
+        _expireSessionAfterBursts = 0;
+    }
 }
 
-void MockLinkFTP::_terminateCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_terminateCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
     const uint16_t outgoingSeqNumber = _nextSeqNumber(seqNumber);
 
@@ -371,19 +438,30 @@ void MockLinkFTP::_terminateCommand(uint8_t senderSystemId, uint8_t senderCompon
     emit terminateCommandReceived();
 }
 
-void MockLinkFTP::_resetCommand(uint8_t senderSystemId, uint8_t senderComponentId, uint16_t seqNumber)
+void MockLinkFTP::_resetCommand(quint32 senderSystemId, uint8_t senderComponentId, uint16_t seqNumber)
 {
+    emit resetCommandReceived();
+
+    if (_ignoreResetSessions) {
+        return;
+    }
+
     const uint16_t outgoingSeqNumber = _nextSeqNumber(seqNumber);
 
     _currentFile.close();
     _sendAck(senderSystemId, senderComponentId, outgoingSeqNumber, MavlinkFTP::kCmdResetSessions);
 
     _finalizeActiveUpload();
-
-    emit resetCommandReceived();
 }
 
-void MockLinkFTP::_writeCommand(uint8_t senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::openStaleSessionForTest()
+{
+    _currentFile.close();
+    _currentFile.setFileName(_createTestTempFile(1024));
+    (void) _currentFile.open(QIODevice::ReadOnly);
+}
+
+void MockLinkFTP::_writeCommand(quint32 senderSystemId, uint8_t senderComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
     const uint16_t outgoingSeqNumber = _nextSeqNumber(seqNumber);
 
@@ -451,7 +529,7 @@ void MockLinkFTP::_finalizeActiveUpload()
     _uploadSession.reset();
 }
 
-void MockLinkFTP::mavlinkMessageReceived(const mavlink_message_t &message)
+void MockLinkFTP::mavlinkMessageReceived(const mavlink_message_t& message)
 {
     if (message.msgid != MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) {
         return;
@@ -460,11 +538,11 @@ void MockLinkFTP::mavlinkMessageReceived(const mavlink_message_t &message)
     mavlink_file_transfer_protocol_t requestFTP{};
     mavlink_msg_file_transfer_protocol_decode(&message, &requestFTP);
 
-    if (requestFTP.target_system != _systemIdServer) {
+    if (mavlink_msg_get_target_sysid(&message, mavlink_get_msg_entry(message.msgid)) != _systemIdServer) {
         return;
     }
 
-    MavlinkFTP::Request *request = reinterpret_cast<MavlinkFTP::Request*>(&requestFTP.payload[0]);
+    MavlinkFTP::Request* request = reinterpret_cast<MavlinkFTP::Request*>(&requestFTP.payload[0]);
 
     // kCmdOpenFileRO and kCmdResetSessions don't support retry so we can't drop those
     if (_randomDropsEnabled && (request->hdr.opcode != MavlinkFTP::kCmdOpenFileRO) && (request->hdr.opcode != MavlinkFTP::kCmdResetSessions)) {
@@ -478,7 +556,7 @@ void MockLinkFTP::mavlinkMessageReceived(const mavlink_message_t &message)
         // This is the same request as the one we replied to last. It means the (n)ack got lost, and the GCS
         // resent the request
         qCDebug(MockLinkFTPLog) << "MockLinkFTP: resending response";
-        _mockLink->respondWithMavlinkMessage(_lastReply);
+        _sendLastReply();
         return;
     }
 
@@ -547,7 +625,7 @@ void MockLinkFTP::mavlinkMessageReceived(const mavlink_message_t &message)
     }
 }
 
-void MockLinkFTP::_sendAck(uint8_t targetSystemId, uint8_t targetComponentId, uint16_t seqNumber, MavlinkFTP::OpCode_t reqOpcode)
+void MockLinkFTP::_sendAck(quint32 targetSystemId, uint8_t targetComponentId, uint16_t seqNumber, MavlinkFTP::OpCode_t reqOpcode)
 {
     MavlinkFTP::Request ackResponse{};
 
@@ -559,7 +637,7 @@ void MockLinkFTP::_sendAck(uint8_t targetSystemId, uint8_t targetComponentId, ui
     _sendResponse(targetSystemId, targetComponentId, &ackResponse, seqNumber);
 }
 
-void MockLinkFTP::_sendNak(uint8_t targetSystemId, uint8_t targetComponentId, MavlinkFTP::ErrorCode_t error, uint16_t seqNumber, MavlinkFTP::OpCode_t reqOpcode)
+void MockLinkFTP::_sendNak(quint32 targetSystemId, uint8_t targetComponentId, MavlinkFTP::ErrorCode_t error, uint16_t seqNumber, MavlinkFTP::OpCode_t reqOpcode)
 {
     MavlinkFTP::Request nakResponse{};
 
@@ -572,7 +650,7 @@ void MockLinkFTP::_sendNak(uint8_t targetSystemId, uint8_t targetComponentId, Ma
     _sendResponse(targetSystemId, targetComponentId, &nakResponse, seqNumber);
 }
 
-void MockLinkFTP::_sendNakErrno(uint8_t targetSystemId, uint8_t targetComponentId, uint8_t nakErrno, uint16_t seqNumber, MavlinkFTP::OpCode_t reqOpcode)
+void MockLinkFTP::_sendNakErrno(quint32 targetSystemId, uint8_t targetComponentId, uint8_t nakErrno, uint16_t seqNumber, MavlinkFTP::OpCode_t reqOpcode)
 {
     MavlinkFTP::Request nakResponse{};
 
@@ -586,22 +664,20 @@ void MockLinkFTP::_sendNakErrno(uint8_t targetSystemId, uint8_t targetComponentI
     _sendResponse(targetSystemId, targetComponentId, &nakResponse, seqNumber);
 }
 
-
-void MockLinkFTP::_sendResponse(uint8_t targetSystemId, uint8_t targetComponentId, MavlinkFTP::Request *request, uint16_t seqNumber)
+void MockLinkFTP::_sendResponse(quint32 targetSystemId, uint8_t targetComponentId, MavlinkFTP::Request* request, uint16_t seqNumber)
 {
     request->hdr.seqNumber = seqNumber;
     _lastReplySequence = seqNumber;
     _lastReplyValid = true;
 
     (void) mavlink_msg_file_transfer_protocol_pack_chan(
-        _systemIdServer,                    // System ID
-        _componentIdServer,                 // Component ID
+        _systemIdServer,                     // System ID
+        _componentIdServer,                  // Component ID
         _mockLink->outgoingMavlinkChannel(),
-        &_lastReply,                        // Mavlink Message to pack into
-        0,                                  // Target network
-        targetSystemId,
-        targetComponentId,
-        reinterpret_cast<uint8_t*>(request) // Payload
+        &_lastReply,                         // Mavlink Message to pack into
+        0,                                   // Target network
+        targetSystemId, targetComponentId,
+        reinterpret_cast<uint8_t*>(request)  // Payload
     );
 
     // kCmdOpenFileRO and kCmdResetSessions don't support retry so we can't drop those
@@ -612,9 +688,17 @@ void MockLinkFTP::_sendResponse(uint8_t targetSystemId, uint8_t targetComponentI
         }
     }
 
-    _mockLink->respondWithMavlinkMessage(_lastReply);
+    _sendLastReply();
 }
 
+void MockLinkFTP::_sendLastReply()
+{
+    if (_responseDelayMs > 0) {
+        QTimer::singleShot(_responseDelayMs, this, [this, reply = _lastReply]() { _mockLink->respondWithMavlinkMessage(reply); });
+    } else {
+        _mockLink->respondWithMavlinkMessage(_lastReply);
+    }
+}
 
 uint16_t MockLinkFTP::_nextSeqNumber(uint16_t seqNumber) const
 {
@@ -642,9 +726,9 @@ QString MockLinkFTP::_createTestTempFile(int size)
     return tmpFile.fileName();
 }
 
-QByteArray MockLinkFTP::logFileContents(const QString &name) const
+QByteArray MockLinkFTP::logFileContents(const QString& name) const
 {
-    for (const LogFile &logFile : _logFiles) {
+    for (const LogFile& logFile : _logFiles) {
         if (logFile.name == name) {
             return _generateLogFileContents(name, logFile.size);
         }
@@ -652,7 +736,7 @@ QByteArray MockLinkFTP::logFileContents(const QString &name) const
     return QByteArray();
 }
 
-QByteArray MockLinkFTP::_generateLogFileContents(const QString &name, int size)
+QByteArray MockLinkFTP::_generateLogFileContents(const QString& name, int size)
 {
     const uint seed = qHash(name);
     QByteArray contents(size, Qt::Uninitialized);
@@ -662,10 +746,10 @@ QByteArray MockLinkFTP::_generateLogFileContents(const QString &name, int size)
     return contents;
 }
 
-void MockLinkFTP::setLogFiles(const QList<LogFile> &logFiles)
+void MockLinkFTP::setLogFiles(const QList<LogFile>& logFiles)
 {
     // Invalidate cached temp files so a reused name is regenerated with the new contents
-    for (const QString &tempPath : std::as_const(_logFileTempPaths)) {
+    for (const QString& tempPath : std::as_const(_logFileTempPaths)) {
         QFile::remove(tempPath);
     }
     _logFileTempPaths.clear();
@@ -673,13 +757,13 @@ void MockLinkFTP::setLogFiles(const QList<LogFile> &logFiles)
     _logFiles = logFiles;
 }
 
-QString MockLinkFTP::_logFileTempPath(const QString &name)
+QString MockLinkFTP::_logFileTempPath(const QString& name)
 {
     if (_logFileTempPaths.contains(name)) {
         return _logFileTempPaths.value(name);
     }
 
-    for (const LogFile &logFile : std::as_const(_logFiles)) {
+    for (const LogFile& logFile : std::as_const(_logFiles)) {
         if (logFile.name != name) {
             continue;
         }
@@ -699,11 +783,61 @@ QString MockLinkFTP::_logFileTempPath(const QString &name)
     return QString();
 }
 
+std::optional<QStringList> MockLinkFTP::_logDirectoryEntries(const QString& subdir, bool withTime) const
+{
+    const auto dirEntry = [this, withTime](const QString& name) {
+        QString entry = QStringLiteral("D") + name;
+        if (withTime && _logDirEntriesWithTime) {
+            entry += QStringLiteral("\t0\t%1").arg(kMockModificationTime);
+        }
+        return entry;
+    };
+
+    QStringList entries;
+    if (_logDirDotEntries) {
+        entries.append(dirEntry(QStringLiteral(".")));
+        entries.append(dirEntry(QStringLiteral("..")));
+    }
+
+    const QString prefix = subdir.isEmpty() ? QString() : (subdir + QLatin1Char('/'));
+    bool found = subdir.isEmpty();
+    QStringList childDirs;
+    for (const LogFile& logFile : _logFiles) {
+        if (!logFile.name.startsWith(prefix)) {
+            continue;
+        }
+        found = true;
+
+        const QString relativeName = logFile.name.mid(prefix.length());
+        const qsizetype slashIdx = relativeName.indexOf(QLatin1Char('/'));
+        if (slashIdx >= 0) {
+            const QString childDir = relativeName.left(slashIdx);
+            if (!childDirs.contains(childDir)) {
+                childDirs.append(childDir);
+                entries.append(dirEntry(childDir));
+            }
+            continue;
+        }
+
+        QString entry = QStringLiteral("F%1\t%2").arg(relativeName).arg(logFile.size);
+        if (withTime) {
+            entry += QStringLiteral("\t%1").arg(logFile.mtime);
+        }
+        entries.append(entry);
+    }
+
+    if (!found) {
+        return std::nullopt;
+    }
+    return entries;
+}
+
 QString MockLinkFTP::_generateParamPck(bool withDefaults)
 {
     // AP_PARAM types used in the binary param.pck format
-    enum APParamType : quint8 {
-        AP_PARAM_INT8  = 1,
+    enum APParamType : quint8
+    {
+        AP_PARAM_INT8 = 1,
         AP_PARAM_INT16 = 2,
         AP_PARAM_INT32 = 3,
         AP_PARAM_FLOAT = 4,
@@ -711,22 +845,22 @@ QString MockLinkFTP::_generateParamPck(bool withDefaults)
 
     // ArduPilot binary param.pck format magic numbers.
     // See AP_Filesystem_Param.cpp in ArduPilot source (AP_PARAM_HEADER_MAGIC / AP_PARAM_HEADER_MAGIC_DEFAULT).
-    constexpr quint16 magicStandard     = 0x671B; // param.pck without defaults
-    constexpr quint16 magicWithDefaults = 0x671C; // param.pck?withdefaults=1
-    constexpr int readSize = 239; // Max data bytes per MAVLink FTP burst: MAVLink payload (251 bytes) minus FTP header (12 bytes) = 239.
-                                 // This matches the MAVLink FTP spec / PX4-ArduPilot implementations and is critical to correct chunking and padding.
+    constexpr quint16 magicStandard = 0x671B;      // param.pck without defaults
+    constexpr quint16 magicWithDefaults = 0x671C;  // param.pck?withdefaults=1
+    constexpr int readSize = 239;                  // Max data bytes per MAVLink FTP burst: MAVLink payload (251 bytes) minus FTP header (12 bytes) = 239.
+                                                   // This matches the MAVLink FTP spec / PX4-ArduPilot implementations and is critical to correct chunking and padding.
 
     // Get params for component 1 (MAV_COMP_ID_AUTOPILOT1)
     constexpr int compId = 1;
-    const auto &valueMap = _mockLink->_mapParamName2Value;
-    const auto &typeMap  = _mockLink->_mapParamName2MavParamType;
+    const auto& valueMap = _mockLink->_mapParamName2Value;
+    const auto& typeMap = _mockLink->_mapParamName2MavParamType;
     if (!valueMap.contains(compId) || !typeMap.contains(compId)) {
         qCWarning(MockLinkFTPLog) << "_generateParamPck: no parameters for component" << compId;
         return QString();
     }
 
-    const auto &values = valueMap[compId];
-    const auto &types  = typeMap[compId];
+    const auto& values = valueMap[compId];
+    const auto& types = typeMap[compId];
 
     // Sort parameter names alphabetically (matching ArduPilot behavior)
     QStringList paramNames = values.keys();
@@ -735,7 +869,7 @@ QString MockLinkFTP::_generateParamPck(bool withDefaults)
     const quint16 numParams = static_cast<quint16>(paramNames.size());
 
     // Map MAV_PARAM_TYPE to AP_PARAM type and value size
-    auto mapType = [](MAV_PARAM_TYPE mavType, quint8 &apType, int &valueSize) {
+    auto mapType = [](MAV_PARAM_TYPE mavType, quint8& apType, int& valueSize) {
         switch (mavType) {
         case MAV_PARAM_TYPE_UINT8:
         case MAV_PARAM_TYPE_INT8:
@@ -772,10 +906,10 @@ QString MockLinkFTP::_generateParamPck(bool withDefaults)
     stream << magic << numParams << numParams;
 
     QByteArray previousName;
-    constexpr int headerSize = 6; // 2 bytes magic + 2 bytes numParams + 2 bytes totalParams
+    constexpr int headerSize = 6;  // 2 bytes magic + 2 bytes numParams + 2 bytes totalParams
 
-    for (const QString &name : paramNames) {
-        const QVariant &value = values[name];
+    for (const QString& name : paramNames) {
+        const QVariant& value = values[name];
         const MAV_PARAM_TYPE mavType = types[name];
         const QByteArray nameBytes = name.toLatin1();
 
@@ -814,9 +948,11 @@ QString MockLinkFTP::_generateParamPck(bool withDefaults)
         // (uncalibrated). All other parameters use their current value as the default,
         // since MockLink params are loaded from a snapshot and we have no separate
         // defaults file.
-        const bool useZeroDefault = withDefaults
-            && (_mockLink->getFirmwareType() == MAV_AUTOPILOT_ARDUPILOTMEGA)
-            && MockLink::kAPMCalOffsetParams.contains(name);
+        // clang-format off
+        const bool useZeroDefault = withDefaults &&
+                                    (_mockLink->getFirmwareType() == MAV_AUTOPILOT_ARDUPILOTMEGA) &&
+                                    MockLink::kAPMCalOffsetParams.contains(name);
+        // clang-format on
         const bool addDefault = withDefaults;
         const quint8 flags = addDefault ? 0x01 : 0x00;
         const int packedLen = 2 + nameLen + valueSize + (addDefault ? valueSize : 0);
@@ -851,19 +987,25 @@ QString MockLinkFTP::_generateParamPck(bool withDefaults)
         case AP_PARAM_INT8: {
             const qint8 v = static_cast<qint8>(value.toInt());
             stream << v;
-            if (addDefault) stream << (useZeroDefault ? qint8(0) : v);
+            if (addDefault) {
+                stream << (useZeroDefault ? qint8(0) : v);
+            }
             break;
         }
         case AP_PARAM_INT16: {
             const qint16 v = static_cast<qint16>(value.toInt());
             stream << v;
-            if (addDefault) stream << (useZeroDefault ? qint16(0) : v);
+            if (addDefault) {
+                stream << (useZeroDefault ? qint16(0) : v);
+            }
             break;
         }
         case AP_PARAM_INT32: {
             const qint32 v = value.toInt();
             stream << v;
-            if (addDefault) stream << (useZeroDefault ? qint32(0) : v);
+            if (addDefault) {
+                stream << (useZeroDefault ? qint32(0) : v);
+            }
             break;
         }
         case AP_PARAM_FLOAT: {
@@ -904,9 +1046,7 @@ QString MockLinkFTP::_generateParamPck(bool withDefaults)
     tmpFile.close();
     _paramPckTempFile = tmpFile.fileName();
 
-    qCDebug(MockLinkFTPLog) << "_generateParamPck: generated" << numParams << "params,"
-                            << data.size() << "bytes, withDefaults:" << withDefaults
-                            << "file:" << tmpFile.fileName();
+    qCDebug(MockLinkFTPLog) << "_generateParamPck: generated" << numParams << "params," << data.size() << "bytes, withDefaults:" << withDefaults << "file:" << tmpFile.fileName();
 
     return tmpFile.fileName();
 }

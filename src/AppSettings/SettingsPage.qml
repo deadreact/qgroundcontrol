@@ -1,10 +1,7 @@
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 import QGroundControl
-import QGroundControl.FactControls
 import QGroundControl.Controls
 
 Item {
@@ -21,8 +18,9 @@ Item {
 
         ColumnLayout {
             id:         mainLayout
+            objectName: "settingsPageLayout"
             x:          Math.max(0, root.width / 2 - width / 2)
-            width:      Math.max(implicitWidth, ScreenTools.defaultFontPixelWidth * 50)
+            width:      Math.min(Math.max(implicitWidth, ScreenTools.defaultFontPixelWidth * 50), root.width)
             spacing:    ScreenTools.defaultFontPixelHeight
         }
     }

@@ -1,20 +1,22 @@
 #pragma once
 
+#include <QtCore/QMap>
+#include <QtCore/QObject>
+#include <QtCore/QString>
+
 #include "FirmwarePlugin.h"
 #include "MAVLinkEnums.h"
 #include "MAVLinkMessageType.h"
-
-#include <QtCore/QObject>
-#include <QtCore/QString>
-#include <QtCore/QMap>
+#include "VehicleTypes.h"
 class Vehicle;
 
 class StandardModes : public QObject
 {
-Q_OBJECT
+    Q_OBJECT
 
 public:
-    struct Mode {
+    struct Mode
+    {
         QString name;
         uint8_t standardMode;
         bool advanced;
@@ -25,25 +27,31 @@ public:
 
     void request();
 
+    const FlightModeList& modeList() const { return _modeList; }
+
     void availableModesMonitorReceived(uint8_t seq);
 
-    void gotMessage(MAV_RESULT result, const mavlink_message_t &message);
+    void gotMessage(MAV_RESULT result, VehicleTypes::RequestMessageResultHandlerFailureCode_t failureCode, const mavlink_message_t& message);
 
 signals:
     void modesUpdated();
     void requestCompleted();
 
 private:
-
     void requestMode(int modeIndex);
+    void startRequest();
     void ensureUniqueModeNames();
 
-    Vehicle*const _vehicle;
+    Vehicle* const _vehicle;
 
     bool _requestActive{false};
     bool _wantReset{false};
 
     int _lastSeq{-1};
+    uint8_t _requestSeq{0};
+    int _sequenceRestartCount{0};
+
+    static constexpr int kMaxSequenceRestarts = 3;
 
     FlightModeList _modeList;
 };

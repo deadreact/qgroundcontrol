@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
@@ -13,7 +12,7 @@ SetupPage {
         id: pageComponent
 
         QGCGroupBox {
-            title: qsTr("Remote Support")
+            heading: qsTr("Remote Support")
 
             GridLayout {
                 id:               elementsRow

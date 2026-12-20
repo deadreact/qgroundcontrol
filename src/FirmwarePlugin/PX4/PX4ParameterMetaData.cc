@@ -1,8 +1,9 @@
 #include "PX4ParameterMetaData.h"
-#include "QGCLoggingCategory.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
+
+#include "QGCLoggingCategory.h"
 
 using namespace Qt::StringLiterals;
 
@@ -19,7 +20,7 @@ PX4ParameterMetaData::~PX4ParameterMetaData()
     qCDebug(PX4ParameterMetaDataLog) << this;
 }
 
-void PX4ParameterMetaData::parseParameterJson(const QJsonObject &json)
+void PX4ParameterMetaData::parseParameterJson(const QJsonObject& json)
 {
     const int version = json.value(u"version").toInt();
     if (version < 1) {
@@ -29,7 +30,7 @@ void PX4ParameterMetaData::parseParameterJson(const QJsonObject &json)
 
     const QJsonArray parameters = json.value(u"parameters").toArray();
 
-    for (const QJsonValue &paramVal : parameters) {
+    for (const QJsonValue& paramVal : parameters) {
         if (!paramVal.isObject()) {
             continue;
         }
@@ -40,23 +41,32 @@ void PX4ParameterMetaData::parseParameterJson(const QJsonObject &json)
             continue;
         }
 
-        if (_cachedMetaData.contains(name)) {
+        if (_paramJsonByName.contains(name)) {
             qCWarning(PX4ParameterMetaDataLog) << "Duplicate parameter:" << name;
-            _cachedMetaData.take(name)->deleteLater();
         }
-
-        FactMetaData *metaData = FactMetaData::createFromJsonObject(param, kEmptyDefines, this);
-        if (metaData->name().isEmpty()) {
-            qCWarning(PX4ParameterMetaDataLog) << "Skipping invalid parameter metadata:" << name;
-            metaData->deleteLater();
-            continue;
-        }
-        _postProcessMetaData(name, metaData); // applied here; getMetaDataForFact() hits cache so won't re-apply
-        _cachedMetaData[name] = metaData;
+        _paramJsonByName.insert(name, param);
     }
 }
 
-void PX4ParameterMetaData::_postProcessMetaData(const QString &name, FactMetaData *metaData)
+FactMetaData* PX4ParameterMetaData::_lookupMetaData(const QString& name, FactMetaData::ValueType_t type)
+{
+    Q_UNUSED(type)
+
+    const QJsonObject param = _paramJsonByName.take(name);
+    if (param.isEmpty()) {
+        return nullptr;
+    }
+
+    FactMetaData* metaData = FactMetaData::createFromJsonObject(param, kEmptyDefines, this);
+    if (metaData->name().isEmpty()) {
+        qCWarning(PX4ParameterMetaDataLog) << "Skipping invalid parameter metadata:" << name;
+        delete metaData;
+        return nullptr;
+    }
+    return metaData;
+}
+
+void PX4ParameterMetaData::_postProcessMetaData(const QString& name, FactMetaData* metaData)
 {
     Q_UNUSED(name)
 

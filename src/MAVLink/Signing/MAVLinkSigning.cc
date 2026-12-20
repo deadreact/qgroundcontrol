@@ -1,8 +1,9 @@
 #include "MAVLinkSigning.h"
 
+#include <algorithm>
+
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDateTime>
-#include <algorithm>
 
 #include "MAVLinkLib.h"
 #include "QGCLoggingCategory.h"
@@ -57,12 +58,12 @@ bool pendingAcceptUnsignedCallback(const mavlink_status_t* status, uint32_t mess
     Q_UNUSED(status)
     // RADIO_STATUS + HEARTBEAT + STATUSTEXT — observe enable/disable confirmation without leaking data messages.
     switch (message_id) {
-        case MAVLINK_MSG_ID_RADIO_STATUS:
-        case MAVLINK_MSG_ID_HEARTBEAT:
-        case MAVLINK_MSG_ID_STATUSTEXT:
-            return true;
-        default:
-            return false;
+    case MAVLINK_MSG_ID_RADIO_STATUS:
+    case MAVLINK_MSG_ID_HEARTBEAT:
+    case MAVLINK_MSG_ID_STATUSTEXT:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -71,19 +72,18 @@ bool pendingAcceptUnsignedCallback(const mavlink_status_t* status, uint32_t mess
 mavlink_accept_unsigned_t callbackForPolicy(UnsignedAcceptancePolicy policy)
 {
     switch (policy) {
-        case UnsignedAcceptancePolicy::Strict:
-            return secureConnectionAcceptUnsignedCallback;
-        case UnsignedAcceptancePolicy::Pending:
-            return pendingAcceptUnsignedCallback;
+    case UnsignedAcceptancePolicy::Strict:
+        return secureConnectionAcceptUnsignedCallback;
+    case UnsignedAcceptancePolicy::Pending:
+        return pendingAcceptUnsignedCallback;
     }
     return secureConnectionAcceptUnsignedCallback;
 }
 
-void createSetupSigning(mavlink_channel_t channel, mavlink_system_t target_system, QByteArrayView keyBytes,
-                        mavlink_setup_signing_t& setup_signing)
+void createSetupSigning(mavlink_channel_t channel, mavlink_system_t target_system, QByteArrayView keyBytes, mavlink_setup_signing_t& setup_signing)
 {
     setup_signing = {};
-    setup_signing.target_system = target_system.sysid;
+    setup_signing.target_system = target_system.sysid > UINT8_MAX ? UINT8_MAX : target_system.sysid;
     setup_signing.target_component = target_system.compid;
 
     if (!keyBytes.isEmpty() && keyBytes.size() >= static_cast<qsizetype>(sizeof(setup_signing.secret_key))) {
@@ -95,15 +95,15 @@ void createSetupSigning(mavlink_channel_t channel, mavlink_system_t target_syste
     }
 }
 
-bool encodeSetupSigning(mavlink_channel_t channel, uint8_t srcSysId, uint8_t srcCompId, mavlink_system_t target_system,
-                        QByteArrayView keyBytes, mavlink_message_t& message)
+bool encodeSetupSigning(mavlink_channel_t channel, quint32 srcSysId, uint8_t srcCompId, mavlink_system_t target_system, QByteArrayView keyBytes, mavlink_message_t& message)
 {
     if (!mavlink_get_channel_status(channel)) {
         return false;
     }
     mavlink_setup_signing_t payload;
     createSetupSigning(channel, target_system, keyBytes, payload);
-    (void)mavlink_msg_setup_signing_encode_chan(srcSysId, srcCompId, channel, &message, &payload);
+    (void) mavlink_msg_setup_signing_pack_chan(
+        srcSysId, srcCompId, channel, &message, target_system.sysid, payload.target_component, payload.secret_key, payload.initial_timestamp);
     return true;
 }
 
@@ -128,20 +128,9 @@ QByteArray serializeUnsignedCopy(const mavlink_message_t& message)
     if (copy.magic == MAVLINK_STX) {
         copy.incompat_flags &= static_cast<uint8_t>(~MAVLINK_IFLAG_SIGNED);
 
-        // Replicates mavlink_finalize_message_buffer; assert fails loudly if libmavlink header layout drifts.
-        static_assert(MAVLINK_CORE_HEADER_LEN == 9, "MAVLink2 core header layout changed — update CRC recomputation");
-        uint8_t header[MAVLINK_CORE_HEADER_LEN];
-        header[0] = copy.len;
-        header[1] = copy.incompat_flags;
-        header[2] = copy.compat_flags;
-        header[3] = copy.seq;
-        header[4] = copy.sysid;
-        header[5] = copy.compid;
-        header[6] = static_cast<uint8_t>(copy.msgid & 0xFF);
-        header[7] = static_cast<uint8_t>((copy.msgid >> 8) & 0xFF);
-        header[8] = static_cast<uint8_t>((copy.msgid >> 16) & 0xFF);
-
-        uint16_t checksum = crc_calculate(header, MAVLINK_CORE_HEADER_LEN);
+        uint8_t header[MAVLINK_MAX_HEADER_LEN];
+        const uint8_t headerLength = mavlink_header_to_send_buffer(header, &copy);
+        uint16_t checksum = crc_calculate(header + 1, headerLength - 1);
         crc_accumulate_buffer(&checksum, _MAV_PAYLOAD(&copy), copy.len);
         crc_accumulate(mavlink_get_crc_extra(&copy), &checksum);
 
@@ -163,20 +152,20 @@ namespace {
 /// they are hashed in. Shared by verify (memcmp) and sign (memcpy) so the two can never diverge on wire layout.
 void _computeSignatureHash(QByteArrayView key, const mavlink_message_t& message, uchar (&hashBuf)[kSigningKeySize])
 {
-    const uint8_t* header = reinterpret_cast<const uint8_t*>(&message.magic);
+    uint8_t header[MAVLINK_MAX_HEADER_LEN];
+    const uint8_t headerLength = mavlink_header_to_send_buffer(header, &message);
     const char* payload = _MAV_PAYLOAD(&message);
     const uint8_t* sig = message.signature;
     const uint8_t crc[2] = {static_cast<uint8_t>(message.checksum & 0xFF), static_cast<uint8_t>(message.checksum >> 8)};
 
     const QByteArrayView parts[] = {
         key.first(kSigningKeySize),
-        QByteArrayView(reinterpret_cast<const char*>(header), MAVLINK_NUM_HEADER_BYTES),
+        QByteArrayView(reinterpret_cast<const char*>(header), headerLength),
         QByteArrayView(payload, message.len),
         QByteArrayView(reinterpret_cast<const char*>(crc), sizeof(crc)),
         QByteArrayView(reinterpret_cast<const char*>(sig), kSignaturePrefixBytes),
     };
-    (void) QCryptographicHash::hashInto(QSpan<uchar>(hashBuf), QSpan<const QByteArrayView>(parts),
-                                       QCryptographicHash::Sha256);
+    (void) QCryptographicHash::hashInto(QSpan<uchar>(hashBuf), QSpan<const QByteArrayView>(parts), QCryptographicHash::Sha256);
 }
 
 }  // namespace
@@ -231,21 +220,21 @@ bool checkSigningLinkId(mavlink_channel_t channel, const mavlink_message_t& mess
 QString signingStatusString(mavlink_channel_t channel)
 {
     switch (_lastSigningStatus(channel)) {
-        case MAVLINK_SIGNING_STATUS_OK:
-            return QStringLiteral("OK");
-        case MAVLINK_SIGNING_STATUS_BAD_SIGNATURE:
-            return QStringLiteral("Bad Signature");
-        case MAVLINK_SIGNING_STATUS_NO_STREAMS:
-            return QStringLiteral("No Streams");
-        case MAVLINK_SIGNING_STATUS_TOO_MANY_STREAMS:
-            return QStringLiteral("Too Many Streams");
-        case MAVLINK_SIGNING_STATUS_OLD_TIMESTAMP:
-            return QStringLiteral("Stale Timestamp");
-        case MAVLINK_SIGNING_STATUS_REPLAY:
-            return QStringLiteral("Replay Detected");
-        case MAVLINK_SIGNING_STATUS_NONE:
-        default:
-            return QString();
+    case MAVLINK_SIGNING_STATUS_OK:
+        return QStringLiteral("OK");
+    case MAVLINK_SIGNING_STATUS_BAD_SIGNATURE:
+        return QStringLiteral("Bad Signature");
+    case MAVLINK_SIGNING_STATUS_NO_STREAMS:
+        return QStringLiteral("No Streams");
+    case MAVLINK_SIGNING_STATUS_TOO_MANY_STREAMS:
+        return QStringLiteral("Too Many Streams");
+    case MAVLINK_SIGNING_STATUS_OLD_TIMESTAMP:
+        return QStringLiteral("Stale Timestamp");
+    case MAVLINK_SIGNING_STATUS_REPLAY:
+        return QStringLiteral("Replay Detected");
+    case MAVLINK_SIGNING_STATUS_NONE:
+    default:
+        return QString();
     }
 }
 
@@ -261,29 +250,25 @@ int signingStreamCount(mavlink_channel_t channel)
 void logSigningFailure(mavlink_channel_t channel)
 {
     switch (_lastSigningStatus(channel)) {
-        case MAVLINK_SIGNING_STATUS_BAD_SIGNATURE:
-            qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: bad signature (key mismatch)";
-            break;
-        case MAVLINK_SIGNING_STATUS_NO_STREAMS:
-            qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: no signing streams table";
-            break;
-        case MAVLINK_SIGNING_STATUS_TOO_MANY_STREAMS:
-            qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: stream table full (>"
-                                         << MAVLINK_MAX_SIGNING_STREAMS << "streams)";
-            break;
-        case MAVLINK_SIGNING_STATUS_OLD_TIMESTAMP:
-            qCWarning(MAVLinkSigningLog) << "Channel" << channel
-                                         << "signing failure: new stream with stale timestamp (>"
-                                         << MAVLINK_SIGNING_TIMESTAMP_LIMIT << "s old)";
-            break;
-        case MAVLINK_SIGNING_STATUS_REPLAY:
-            qCWarning(MAVLinkSigningLog) << "Channel" << channel
-                                         << "signing failure: replay detected (repeated/old timestamp)";
-            break;
-        case MAVLINK_SIGNING_STATUS_OK:
-        case MAVLINK_SIGNING_STATUS_NONE:
-        default:
-            break;
+    case MAVLINK_SIGNING_STATUS_BAD_SIGNATURE:
+        qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: bad signature (key mismatch)";
+        break;
+    case MAVLINK_SIGNING_STATUS_NO_STREAMS:
+        qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: no signing streams table";
+        break;
+    case MAVLINK_SIGNING_STATUS_TOO_MANY_STREAMS:
+        qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: stream table full (>" << MAVLINK_MAX_SIGNING_STREAMS << "streams)";
+        break;
+    case MAVLINK_SIGNING_STATUS_OLD_TIMESTAMP:
+        qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: new stream with stale timestamp (>" << MAVLINK_SIGNING_TIMESTAMP_LIMIT << "s old)";
+        break;
+    case MAVLINK_SIGNING_STATUS_REPLAY:
+        qCWarning(MAVLinkSigningLog) << "Channel" << channel << "signing failure: replay detected (repeated/old timestamp)";
+        break;
+    case MAVLINK_SIGNING_STATUS_OK:
+    case MAVLINK_SIGNING_STATUS_NONE:
+    default:
+        break;
     }
 }
 

@@ -1,12 +1,11 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
 import QGroundControl.Controls
 import QGroundControl.FactControls
 
-SettingsGroupLayout {
+QGCGroupBox {
     Layout.fillWidth:       true
     heading:                qsTr("Return to Launch")
     visible:                activeVehicle.multiRotor

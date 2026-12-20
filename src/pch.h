@@ -1,5 +1,8 @@
 #pragma once
 
+// Stable third-party headers only (MAVLinkLib.h wraps generated MAVLink). Editing any header in this
+// closure rebuilds every QGroundControl object.
+
 // STL
 #include <atomic>
 #include <functional>
@@ -9,8 +12,8 @@
 // Qt Core - fundamentals
 #include <QtCore/QByteArray>
 #include <QtCore/QCoreApplication>
-#include <QtCore/QDebug>
 #include <QtCore/QDateTime>
+#include <QtCore/QDebug>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -21,11 +24,11 @@
 #include <QtCore/QSettings>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
-#include <QtCore/QtGlobal>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
 #include <QtCore/QVariant>
 #include <QtCore/QVariantList>
+#include <QtCore/QtGlobal>
 
 // Qt Core - JSON
 #include <QtCore/QJsonArray>

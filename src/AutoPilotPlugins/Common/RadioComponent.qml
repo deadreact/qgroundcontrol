@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 import QGroundControl
@@ -56,7 +55,7 @@ SetupPage {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 1
-                    color: qgcPal.text
+                    color: qgcPal.textPrimary
                 }
 
                 RowLayout {

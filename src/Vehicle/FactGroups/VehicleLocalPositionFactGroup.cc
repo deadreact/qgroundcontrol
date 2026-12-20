@@ -1,7 +1,9 @@
 #include "VehicleLocalPositionFactGroup.h"
+
+#include "MAVLinkLib.h"
 #include "Vehicle.h"
 
-VehicleLocalPositionFactGroup::VehicleLocalPositionFactGroup(QObject *parent)
+VehicleLocalPositionFactGroup::VehicleLocalPositionFactGroup(QObject* parent)
     : FactGroup(1000, QStringLiteral(":/json/Vehicle/LocalPositionFact.json"), parent)
 {
     _addFact(&_xFact);
@@ -19,7 +21,7 @@ VehicleLocalPositionFactGroup::VehicleLocalPositionFactGroup(QObject *parent)
     _vzFact.setRawValue(qQNaN());
 }
 
-void VehicleLocalPositionFactGroup::handleMessage(Vehicle *vehicle, const mavlink_message_t &message)
+void VehicleLocalPositionFactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& message)
 {
     Q_UNUSED(vehicle);
 

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path  # noqa: TC003
+
+from common.io import read_json
 
 from ..common.controls import (
     ActionButtonDef,
@@ -21,7 +22,13 @@ from ..common.controls import (
     parse_radio_options,
     parse_toggle_checkbox,
 )
-from ..common.validation import reject_unknown_keys, require_dict, require_list
+from ..common.validation import (
+    reject_unknown_keys,
+    require_dict,
+    require_list,
+    require_param_name,
+    require_qml_safe_string,
+)
 
 
 @dataclass
@@ -159,34 +166,92 @@ def _parse_enum_value_entry(entry: object, ctrl_name: str) -> tuple[int | float 
     return (value, label)
 
 
-_ALLOWED_ROOT_KEYS = frozenset({
-    "fileType", "version", "comment", "constants", "params", "bindings",
-    "imports", "sections", "controllerType",
-})
+def _parse_linked_params(data: object, json_filename: str) -> list[LinkedParamDef]:
+    linked_params = parse_linked_params(data)
+    for linked in linked_params:
+        require_param_name(linked.param, "linkedParams key", json_filename)
+    return linked_params
+
+
+_ALLOWED_ROOT_KEYS = frozenset(
+    {
+        "fileType",
+        "version",
+        "comment",
+        "constants",
+        "params",
+        "bindings",
+        "imports",
+        "sections",
+        "controllerType",
+    }
+)
 _ALLOWED_PARAM_KEYS = frozenset({"comment", "name", "required", "existsOnly"})
-_ALLOWED_SECTION_KEYS = frozenset({
-    "comment", "title", "image", "controls", "component", "showWhen", "repeat", "keywords",
-})
-_ALLOWED_CONTROL_KEYS = frozenset({
-    "comment", "param", "setting", "label", "control", "showWhen", "enableWhen",
-    "optional", "sliderMin", "sliderMax", "enableCheckbox", "button", "options",
-    "enumValues", "dialogButton", "actionButton", "warning", "raw", "bitMask",
-    "firstEntryIsAll", "toggleCheckbox", "indent", "smallFont", "description",
-    "sliderFrom", "sliderTo", "majorTickStepSize", "decimalPlaces", "linkedParams",
-    "component",
-})
-_ALLOWED_REPEAT_KEYS = frozenset({
-    "comment", "paramPrefix", "probePostfix", "startIndex", "firstIndexOmitsNumber",
-    "indexing", "enableParam", "disabledParamValue", "disabledSection",
-})
+_ALLOWED_SECTION_KEYS = frozenset(
+    {
+        "comment",
+        "title",
+        "image",
+        "controls",
+        "component",
+        "showWhen",
+        "repeat",
+        "keywords",
+    }
+)
+_ALLOWED_CONTROL_KEYS = frozenset(
+    {
+        "comment",
+        "param",
+        "setting",
+        "label",
+        "control",
+        "showWhen",
+        "enableWhen",
+        "optional",
+        "sliderMin",
+        "sliderMax",
+        "enableCheckbox",
+        "button",
+        "options",
+        "enumValues",
+        "dialogButton",
+        "actionButton",
+        "warning",
+        "raw",
+        "bitMask",
+        "firstEntryIsAll",
+        "toggleCheckbox",
+        "indent",
+        "smallFont",
+        "description",
+        "sliderFrom",
+        "sliderTo",
+        "majorTickStepSize",
+        "decimalPlaces",
+        "linkedParams",
+        "component",
+    }
+)
+_ALLOWED_REPEAT_KEYS = frozenset(
+    {
+        "comment",
+        "paramPrefix",
+        "probePostfix",
+        "startIndex",
+        "firstIndexOmitsNumber",
+        "indexing",
+        "enableParam",
+        "disabledParamValue",
+        "disabledSection",
+    }
+)
 _ALLOWED_DISABLED_SECTION_KEYS = frozenset({"comment", "heading", "enabledParamValue"})
 
 
 def load_page_def(json_path: Path) -> PageDef:
     """Load a config page definition from a JSON file."""
-    with open(json_path, encoding="utf-8") as f:
-        data = json.load(f)
-    return _build_page_def(data, json_path.name)
+    return _build_page_def(read_json(json_path), json_path.name)
 
 
 def _build_page_def(data: dict, json_filename: str) -> PageDef:
@@ -196,13 +261,15 @@ def _build_page_def(data: dict, json_filename: str) -> PageDef:
     params: dict[str, ParamDef] = {}
     for pname, pval in require_dict(data.get("params", {}), "'params'", json_filename).items():
         if isinstance(pval, str):
-            params[pname] = ParamDef(name=pval)
+            params[pname] = ParamDef(
+                name=require_param_name(pval, f"param '{pname}' name", json_filename)
+            )
         else:
             reject_unknown_keys(pval, _ALLOWED_PARAM_KEYS, f"param '{pname}'", json_filename)
             if "name" not in pval:
                 raise ValueError(f"{json_filename}: param '{pname}' is missing required key 'name'")
             params[pname] = ParamDef(
-                name=pval["name"],
+                name=require_param_name(pval["name"], f"param '{pname}' name", json_filename),
                 required=pval.get("required", False),
                 existsOnly=pval.get("existsOnly", False),
             )
@@ -218,9 +285,13 @@ def _build_page_def(data: dict, json_filename: str) -> PageDef:
             reject_unknown_keys(ctrl_data, _ALLOWED_CONTROL_KEYS, "control", json_filename)
             controls.append(
                 ControlDef(
-                    param=ctrl_data.get("param", ""),
+                    param=require_param_name(
+                        ctrl_data.get("param", ""), "control param", json_filename
+                    ),
                     setting=ctrl_data.get("setting", ""),
-                    label=ctrl_data.get("label", ""),
+                    label=require_qml_safe_string(
+                        ctrl_data.get("label", ""), "control label", json_filename
+                    ),
                     control=ctrl_data.get("control", ""),
                     showWhen=ctrl_data.get("showWhen", ""),
                     enableWhen=ctrl_data.get("enableWhen", ""),
@@ -252,46 +323,65 @@ def _build_page_def(data: dict, json_filename: str) -> PageDef:
                     sliderTo=str(ctrl_data.get("sliderTo", "")),
                     majorTickStepSize=str(ctrl_data.get("majorTickStepSize", "")),
                     decimalPlaces=str(ctrl_data.get("decimalPlaces", "")),
-                    linkedParams=parse_linked_params(ctrl_data.get("linkedParams")),
+                    linkedParams=_parse_linked_params(ctrl_data.get("linkedParams"), json_filename),
                     component=ctrl_data.get("component", ""),
                 )
             )
         repeat_data = sec_data.get("repeat")
         repeat_def = None
+        title = require_qml_safe_string(sec_data.get("title", ""), "section title", json_filename)
         if repeat_data:
             reject_unknown_keys(repeat_data, _ALLOWED_REPEAT_KEYS, "repeat", json_filename)
             ds_data = repeat_data.get("disabledSection")
             ds_def = None
             if ds_data:
-                reject_unknown_keys(ds_data, _ALLOWED_DISABLED_SECTION_KEYS, "disabledSection", json_filename)
+                reject_unknown_keys(
+                    ds_data, _ALLOWED_DISABLED_SECTION_KEYS, "disabledSection", json_filename
+                )
                 ds_def = DisabledSectionDef(
-                    heading=ds_data.get("heading", ""),
+                    heading=require_qml_safe_string(
+                        ds_data.get("heading", ""), "disabledSection heading", json_filename
+                    ),
                     enabledParamValue=str(ds_data.get("enabledParamValue", "")),
                 )
             repeat_def = RepeatDef(
-                paramPrefix=repeat_data.get("paramPrefix", ""),
-                probePostfix=repeat_data.get("probePostfix", ""),
+                paramPrefix=require_param_name(
+                    repeat_data.get("paramPrefix", ""), "repeat paramPrefix", json_filename
+                ),
+                probePostfix=require_param_name(
+                    repeat_data.get("probePostfix", ""), "repeat probePostfix", json_filename
+                ),
                 startIndex=repeat_data.get("startIndex", 1),
                 firstIndexOmitsNumber=repeat_data.get("firstIndexOmitsNumber", False),
                 indexing=repeat_data.get("indexing", ""),
-                enableParam=repeat_data.get("enableParam", ""),
+                enableParam=require_param_name(
+                    repeat_data.get("enableParam", ""), "repeat enableParam", json_filename
+                ),
                 disabledParamValue=str(repeat_data.get("disabledParamValue", "")),
                 disabledSection=ds_def,
             )
             if repeat_def.enableParam and not repeat_def.disabledParamValue:
                 raise ValueError(
-                    f"Section '{sec_data.get('title', '')}': enableParam requires "
-                    f"disabledParamValue to be specified"
+                    f"Section '{title}': enableParam requires disabledParamValue to be specified"
+                )
+            # C++ VehicleComponent::sectionIds() cannot expand {index}, so it
+            # would produce section IDs that never match the generated QML
+            if "{index}" in title:
+                raise ValueError(
+                    f"{json_filename}: repeat section title must not contain {{index}}: '{title}'"
                 )
         sections.append(
             SectionDef(
-                title=sec_data.get("title", ""),
+                title=title,
                 image=sec_data.get("image", ""),
                 controls=controls,
                 component=sec_data.get("component", ""),
                 showWhen=sec_data.get("showWhen", ""),
                 repeat=repeat_def,
-                keywords=sec_data.get("keywords", []),
+                keywords=[
+                    require_qml_safe_string(kw, "section keyword", json_filename)
+                    for kw in sec_data.get("keywords", [])
+                ],
             )
         )
     return PageDef(
@@ -324,7 +414,7 @@ def _propagate_optional(page: PageDef) -> None:
 
 
 def _build_search_terms(page: PageDef) -> dict[str, list[str]]:
-    """Build a mapping of section title → list of lowercase search terms.
+    """Build a mapping of section ID (untranslated title) → list of lowercase search terms.
 
     Search terms are derived from: section title words, control labels,
     referenced param names, and explicit keywords from JSON.
@@ -353,7 +443,7 @@ def _build_search_terms(page: PageDef) -> dict[str, list[str]]:
 
 
 def _build_translatable_terms(page: PageDef) -> dict[str, list[str]]:
-    """Build a mapping of section title → list of original-case translatable strings.
+    """Build a mapping of section ID (untranslated title) → list of original-case translatable strings.
 
     These are passed through qsTranslate() at runtime so the search works in
     the user's language.  Param names are excluded (not translatable).

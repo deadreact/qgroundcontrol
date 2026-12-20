@@ -2,20 +2,23 @@
 
 #include <QtCore/QObject>
 #include <QtCore/QtMath>
+
 #include "FactMetaData.h"
 
 class QmlUnitsConversion : public QObject
 {
     Q_OBJECT
 public:
-    QmlUnitsConversion(QObject *parent=nullptr): QObject(parent) {}
+    explicit QmlUnitsConversion(QObject* parent = nullptr);
     ~QmlUnitsConversion() = default;
 
-    Q_PROPERTY(QString appSettingsHorizontalDistanceUnitsString READ appSettingsHorizontalDistanceUnitsString CONSTANT)
-    Q_PROPERTY(QString appSettingsVerticalDistanceUnitsString   READ appSettingsVerticalDistanceUnitsString   CONSTANT)
-    Q_PROPERTY(QString appSettingsAreaUnitsString               READ appSettingsAreaUnitsString               CONSTANT)
-    Q_PROPERTY(QString appSettingsWeightUnitsString             READ appSettingsWeightUnitsString             CONSTANT)
-    Q_PROPERTY(QString appSettingsSpeedUnitsString              READ appSettingsSpeedUnitsString              CONSTANT)
+    // clang-format off
+    Q_PROPERTY(QString appSettingsHorizontalDistanceUnitsString READ appSettingsHorizontalDistanceUnitsString NOTIFY unitsChanged)
+    Q_PROPERTY(QString appSettingsVerticalDistanceUnitsString   READ appSettingsVerticalDistanceUnitsString   NOTIFY unitsChanged)
+    Q_PROPERTY(QString appSettingsAreaUnitsString               READ appSettingsAreaUnitsString               NOTIFY unitsChanged)
+    Q_PROPERTY(QString appSettingsWeightUnitsString             READ appSettingsWeightUnitsString             NOTIFY unitsChanged)
+    Q_PROPERTY(QString appSettingsSpeedUnitsString              READ appSettingsSpeedUnitsString              NOTIFY unitsChanged)
+    // clang-format on
 
     /// Converts from meters to the user specified distance unit
     Q_INVOKABLE QVariant metersToAppSettingsHorizontalDistanceUnits(const QVariant& meters) const { return FactMetaData::metersToAppSettingsHorizontalDistanceUnits(meters); }
@@ -29,7 +32,9 @@ public:
     /// Keeps the converted value and units label paired so they can never disagree.
     Q_INVOKABLE QString metersToAppSettingsHorizontalDistanceUnitsString(const QVariant& meters, int decimalPlaces = 1) const
     {
-        return QStringLiteral("%1 %2").arg(FactMetaData::metersToAppSettingsHorizontalDistanceUnits(meters).toDouble(), 0, 'f', decimalPlaces).arg(FactMetaData::appSettingsHorizontalDistanceUnitsString());
+        return QStringLiteral("%1 %2")
+            .arg(FactMetaData::metersToAppSettingsHorizontalDistanceUnits(meters).toDouble(), 0, 'f', decimalPlaces)
+            .arg(FactMetaData::appSettingsHorizontalDistanceUnitsString());
     }
 
     /// Converts from meters to the user specified distance unit
@@ -44,7 +49,9 @@ public:
     /// Keeps the converted value and units label paired so they can never disagree.
     Q_INVOKABLE QString metersToAppSettingsVerticalDistanceUnitsString(const QVariant& meters, int decimalPlaces = 1) const
     {
-        return QStringLiteral("%1 %2").arg(FactMetaData::metersToAppSettingsVerticalDistanceUnits(meters).toDouble(), 0, 'f', decimalPlaces).arg(FactMetaData::appSettingsVerticalDistanceUnitsString());
+        return QStringLiteral("%1 %2")
+            .arg(FactMetaData::metersToAppSettingsVerticalDistanceUnits(meters).toDouble(), 0, 'f', decimalPlaces)
+            .arg(FactMetaData::appSettingsVerticalDistanceUnitsString());
     }
 
     /// Converts from grams to the user specified weight unit
@@ -74,4 +81,8 @@ public:
 
     Q_INVOKABLE double degreesToRadians(double degrees) { return qDegreesToRadians(degrees); }
     Q_INVOKABLE double radiansToDegrees(double radians) { return qRadiansToDegrees(radians); }
+
+signals:
+    /// Any app units setting changed. Bindings which only call the conversion methods must refresh on this.
+    void unitsChanged();
 };

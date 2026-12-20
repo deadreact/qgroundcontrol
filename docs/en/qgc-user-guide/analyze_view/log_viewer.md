@@ -3,7 +3,7 @@
 The _Log Viewer_ screen (**Analyze > Log Viewer**) is a unified post-flight analysis tool that supports three log formats:
 
 | Format | Extension | Firmware |
-|--------|-----------|----------|
+| -------- | ----------- | ---------- |
 | ArduPilot DataFlash | `.bin` / `.log` | ArduPilot (ArduCopter, ArduPlane, ArduRover, ArduSub) |
 | PX4 ULog | `.ulg` | PX4 |
 | MAVLink Telemetry | `.tlog` | Any |
@@ -36,11 +36,19 @@ Drag horizontally to zoom in; right-click to reset zoom.
 
 The Map tab displays the GPS flight path overlaid on a map, with the path auto-fitted to the screen on load.
 
+Use the **3D** button at the top left of the map to switch to a 3D view, where the path is drawn at its logged altitude over the terrain; **2D** switches back.
+In 3D, right-drag (or Shift+drag) to orbit and tilt the view.
+GPS altitude and the map's terrain elevation rarely agree exactly.
+When the log records the vehicle on the ground (the PX4 land detector, ArduCopter land events, or the ArduPlane flying status), the whole path is shifted vertically so that its first point on the ground sits on the terrain.
+An ArduRover log is shifted so that its first point sits on the terrain.
+Otherwise the path is drawn at its logged altitude, so it can start slightly below or over the terrain.
+The 3D view is not available for a log with no GPS altitude: its map stays north up.
+
 For ArduPilot logs the path is derived from the `GPS` message (requires a valid 3D fix).
 For PX4 ULog the path comes from `vehicle_global_position`.
 
 An altitude mini-chart is shown below the map when GPS altitude data is available.
-Click or drag on the altitude chart to move a position marker (yellow dot) along the flight path on the map.
+Click or drag on the altitude chart to move a position marker (yellow dot) along the flight path on the map; in 3D the marker is at the logged altitude.
 Drag horizontally on the altitude chart to zoom in on a time range; right-click to reset.
 The altitude popup shows the current, minimum, and maximum altitude for the full log.
 
@@ -62,7 +70,7 @@ Lists all status messages from the log (ArduPilot `MSG` messages or PX4 equivale
 When a `.tlog` file is loaded the **Charting** tab shows a playback control bar in the left panel.
 
 | Control | Function |
-|---------|----------|
+| --------- | ---------- |
 | **Play / Pause** | Start or pause log replay |
 | Speed selector | Set replay speed (0.1× – 10×) |
 | Seek slider | Jump to any point in the log |

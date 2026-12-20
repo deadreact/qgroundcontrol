@@ -45,11 +45,14 @@ class StateMachineTest : public UnitTest
     Q_DISABLE_COPY_MOVE(StateMachineTest)
 
 public:
-    explicit StateMachineTest(QObject* parent = nullptr) : UnitTest(parent)
-    {
-    }
+    explicit StateMachineTest(QObject* parent = nullptr)
+        : UnitTest(parent)
+    {}
 
 protected:
+    /// Call from tests that deliberately drive a wait state to timeout/retry.
+    void ignoreTimeoutWarnings();
+
     /// Run a single state to completion using the default advance() signal.
     /// Creates a QFinalState, wires state's advance→final, sets initial state, starts, waits.
     /// @param state The state to run (must already be parented to @a machine)
@@ -66,10 +69,7 @@ protected:
     }
 
     /// Add a QFinalState to the machine and return it.
-    static QFinalState* addFinalState(QStateMachine* machine)
-    {
-        return new QFinalState(machine);
-    }
+    static QFinalState* addFinalState(QStateMachine* machine) { return new QFinalState(machine); }
 
     /// Start the machine and wait for QStateMachine::finished.
     /// @return true if the machine reached a final state within timeout

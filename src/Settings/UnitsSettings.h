@@ -12,17 +12,20 @@ class UnitsSettings : public SettingsGroup
 public:
     UnitsSettings(QObject* parent = nullptr);
 
-    enum HorizontalDistanceUnits {
+    enum HorizontalDistanceUnits
+    {
         HorizontalDistanceUnitsFeet = 0,
         HorizontalDistanceUnitsMeters
     };
 
-    enum VerticalDistanceUnits {
+    enum VerticalDistanceUnits
+    {
         VerticalDistanceUnitsFeet = 0,
         VerticalDistanceUnitsMeters
     };
 
-    enum AreaUnits {
+    enum AreaUnits
+    {
         AreaUnitsSquareFeet = 0,
         AreaUnitsSquareMeters,
         AreaUnitsSquareKilometers,
@@ -31,7 +34,8 @@ public:
         AreaUnitsSquareMiles,
     };
 
-    enum SpeedUnits {
+    enum SpeedUnits
+    {
         SpeedUnitsFeetPerSecond = 0,
         SpeedUnitsMetersPerSecond,
         SpeedUnitsMilesPerHour,
@@ -39,16 +43,26 @@ public:
         SpeedUnitsKnots,
     };
 
-    enum TemperatureUnits {
+    enum TemperatureUnits
+    {
         TemperatureUnitsCelsius = 0,
         TemperatureUnitsFarenheit,
     };
 
-    enum WeightUnits {
+    enum WeightUnits
+    {
         WeightUnitsGrams = 0,
         WeightUnitsKg,
         WeightUnitsOz,
         WeightUnitsLbs
+    };
+
+    enum CoordinateFormat
+    {
+        CoordinateFormatDecimal = 0,
+        CoordinateFormatDMS,
+        CoordinateFormatUTM,
+        CoordinateFormatMGRS
     };
 
     Q_ENUM(HorizontalDistanceUnits)
@@ -57,6 +71,7 @@ public:
     Q_ENUM(SpeedUnits)
     Q_ENUM(TemperatureUnits)
     Q_ENUM(WeightUnits)
+    Q_ENUM(CoordinateFormat)
 
     DEFINE_SETTING_NAME_GROUP()
 
@@ -66,4 +81,5 @@ public:
     DEFINE_SETTINGFACT(speedUnits)
     DEFINE_SETTINGFACT(temperatureUnits)
     DEFINE_SETTINGFACT(weightUnits)
+    DEFINE_SETTINGFACT(coordinateFormat)
 };

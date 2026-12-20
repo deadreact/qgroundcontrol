@@ -1,21 +1,17 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 
 import QGroundControl
 import QGroundControl.Controls
-import QGroundControl.FactControls
+import QGroundControl.Toolbar
 
 // Toolbar for Plan View
 RowLayout {
-    required property var planMasterController
-    property bool showRallyPointsHelp: false
-
-    signal toolbarButtonClicked()
-
     id: root
-    spacing: ScreenTools.defaultFontPixelWidth
+
+    required property var planMasterController
+    property string statusHint: ""     ///< Guidance for the user, shown as a pill; empty hides it
 
     property var _planMasterController: planMasterController
     property var _missionController: _planMasterController.missionController
@@ -26,9 +22,11 @@ RowLayout {
     property var _uploadDirty: _planMasterController.dirtyForUpload
     property var _syncInProgress: _planMasterController.syncInProgress
     property var _visualItems: _missionController.visualItems
-    property bool _hasPlanItems: _planMasterController.containsItems
+    property bool _hasPlanItems: !_planMasterController.empty
 
     readonly property real _margins: ScreenTools.defaultFontPixelWidth
+
+    signal toolbarButtonClicked()
 
     function _uploadClicked() {
         _planMasterController.upload()
@@ -46,9 +44,20 @@ RowLayout {
     }
 
     function _openButtonClicked() {
-        if (_saveDirty || _uploadDirty) {
+        // Unsent changes don't matter when offline or when the plan is safely saved to a file
+        let planSafeOnDisk = !_saveDirty && _planMasterController.currentPlanFile !== ""
+        let unsentChanges = _uploadDirty && !_controllerOffline && !planSafeOnDisk
+        if (_saveDirty || unsentChanges) {
+            let msg
+            if (_saveDirty && unsentChanges) {
+                msg = qsTr("You have unsaved/unsent changes. Loading a new Plan will lose these changes. Are you sure?")
+            } else if (_saveDirty) {
+                msg = qsTr("You have unsaved changes. Loading a new Plan will lose these changes. Are you sure?")
+            } else {
+                msg = qsTr("You have unsent changes. Loading a new Plan will lose these changes. Are you sure?")
+            }
             QGroundControl.showMessageDialog(root, qsTr("Open Plan"),
-                                        qsTr("You have unsaved/unsent changes. Loading a new Plan will lose these changes. Are you sure?"),
+                                        msg,
                                         Dialog.Yes | Dialog.Cancel,
                                         function() { _planMasterController.loadFromSelectedFile() } )
         } else {
@@ -57,27 +66,9 @@ RowLayout {
     }
 
     function _saveButtonClicked() {
-        if (_planMasterController.currentPlanFileName === "") {
-            if (_planMasterController.currentPlanFile === "") {
-                // No file and no name typed — open the file dialog
-                _planMasterController.saveToSelectedFile()
-            } else {
-                // Have a file but name was cleared — save to the existing file
-                _planMasterController.saveToCurrent()
-            }
-            return
-        }
-
-        if (_planMasterController.currentPlanFile === "" || _planMasterController.planFileRenamed) {
-            // First save with a typed name, or name was changed since last save
-            let fullName = _planMasterController.currentPlanFileName + "." + _planMasterController.fileExtension
-            let msg = _planMasterController.resolvedPlanFileExists()
-                ? qsTr("'%1' already exists. Overwrite?").arg(fullName)
-                : qsTr("Save as '%1'?").arg(fullName)
-            QGroundControl.showMessageDialog(root, qsTr("Save"), msg,
-                Dialog.Yes | Dialog.No,
-                function() { _planMasterController.saveWithCurrentName() })
-        } else {
+        if (_planMasterController.currentPlanFile === "") {
+            _planMasterController.saveToSelectedFile()
+        } else if (_planMasterController.checkReadyForSaveUpload(true /* save */)) {
             _planMasterController.saveToCurrent()
         }
     }
@@ -112,6 +103,8 @@ RowLayout {
             _vehicleClearButtonClicked();
         }
     }
+
+    spacing: ScreenTools.defaultFontPixelWidth
 
     QGCPalette { id: qgcPal }
 
@@ -152,6 +145,7 @@ RowLayout {
     }
 
     QGCButton {
+        objectName: "planToolbar_hamburgerButton"
         iconSource: "qrc:/qmlimages/Hamburger.svg"
 
         onClicked: {
@@ -163,9 +157,11 @@ RowLayout {
         }
     }
 
-    QGCLabel {
-        text:    qsTr("Click in map to add rally points")
-        visible: root.showRallyPointsHelp
+    StatusPill {
+        objectName: "planToolbar_statusHint"
+        text: root.statusHint
+        color: qgcPal.colorBlue
+        fontPointSize: ScreenTools.defaultFontPointSize
         Layout.alignment: Qt.AlignVCenter
     }
 
@@ -174,15 +170,29 @@ RowLayout {
 
         DropPanel {
             id: dropPanel
+            onClosed: destroy()
 
             sourceComponent: Component {
                 ColumnLayout {
                     spacing: ScreenTools.defaultFontPixelHeight / 2
 
                     QGCButton {
+                        objectName: "planToolbar_saveAsButton"
+                        Layout.fillWidth: true
+                        text: qsTr("Save as...")
+                        enabled: !_syncInProgress && _hasPlanItems
+
+                        onClicked: {
+                            dropPanel.close()
+                            _planMasterController.saveToSelectedFile()
+                        }
+                    }
+
+                    QGCButton {
+                        objectName: "planToolbar_saveAsKmlButton"
                         Layout.fillWidth: true
                         text: qsTr("Save as KML")
-                        enabled: !_syncInProgress && _hasPlanItems
+                        enabled: !_syncInProgress && _missionController.containsItems
 
                         onClicked: {
                             dropPanel.close()
@@ -191,6 +201,7 @@ RowLayout {
                     }
 
                     QGCButton {
+                        objectName: "planToolbar_downloadButton"
                         Layout.fillWidth: true
                         text: qsTr("Download")
                         enabled: !_syncInProgress && !_controllerOffline

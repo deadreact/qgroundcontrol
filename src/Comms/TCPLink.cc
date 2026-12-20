@@ -1,29 +1,31 @@
 #include "TCPLink.h"
-#include "QGCLoggingCategory.h"
-#include "QGCNetworkHelper.h"
 
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
 #include <QtNetwork/QHostInfo>
 #include <QtNetwork/QTcpSocket>
 
+#include "QGCLoggingCategory.h"
+#include "QGCNetworkHelper.h"
+
 QGC_LOGGING_CATEGORY(TCPLinkLog, "Comms.TCPLink")
 
 namespace {
-    constexpr int CONNECT_TIMEOUT_MS = 3000;
-    constexpr int DISCONNECT_TIMEOUT_MS = 3000;
-    constexpr int TYPE_OF_SERVICE = 32; // Set ToS to priority for low delay
-}
+
+constexpr int CONNECT_TIMEOUT_MS = 3000;
+constexpr int TYPE_OF_SERVICE = 32;  // Set ToS to priority for low delay
+
+}  // namespace
 
 /*===========================================================================*/
 
-TCPConfiguration::TCPConfiguration(const QString &name, QObject *parent)
+TCPConfiguration::TCPConfiguration(const QString& name, QObject* parent)
     : LinkConfiguration(name, parent)
 {
     qCDebug(TCPLinkLog) << this;
 }
 
-TCPConfiguration::TCPConfiguration(const TCPConfiguration *copy, QObject *parent)
+TCPConfiguration::TCPConfiguration(const TCPConfiguration* copy, QObject* parent)
     : LinkConfiguration(copy, parent)
     , _host(copy->host())
     , _port(copy->port())
@@ -36,7 +38,7 @@ TCPConfiguration::~TCPConfiguration()
     qCDebug(TCPLinkLog) << this;
 }
 
-void TCPConfiguration::setHost(const QString &host)
+void TCPConfiguration::setHost(const QString& host)
 {
     const QString cleanHost = host.trimmed();
     if (cleanHost != _host) {
@@ -53,17 +55,21 @@ void TCPConfiguration::setPort(quint16 port)
     }
 }
 
-void TCPConfiguration::copyFrom(const LinkConfiguration *source)
+void TCPConfiguration::copyFrom(const LinkConfiguration* source)
 {
-    LinkConfiguration::copyFrom(source);
-
     const TCPConfiguration* tcpSource = qobject_cast<const TCPConfiguration*>(source);
+    if (!tcpSource) {
+        qCWarning(TCPLinkLog) << "Invalid source configuration type";
+        return;
+    }
+
+    LinkConfiguration::copyFrom(source);
 
     setHost(tcpSource->host());
     setPort(tcpSource->port());
 }
 
-void TCPConfiguration::loadSettings(QSettings &settings, const QString &root)
+void TCPConfiguration::loadSettings(QSettings& settings, const QString& root)
 {
     settings.beginGroup(root);
 
@@ -73,7 +79,7 @@ void TCPConfiguration::loadSettings(QSettings &settings, const QString &root)
     settings.endGroup();
 }
 
-void TCPConfiguration::saveSettings(QSettings &settings, const QString &root) const
+void TCPConfiguration::saveSettings(QSettings& settings, const QString& root) const
 {
     settings.beginGroup(root);
 
@@ -85,7 +91,7 @@ void TCPConfiguration::saveSettings(QSettings &settings, const QString &root) co
 
 /*===========================================================================*/
 
-TCPWorker::TCPWorker(const TCPConfiguration *config, QObject *parent)
+TCPWorker::TCPWorker(const TCPConfiguration* config, QObject* parent)
     : QObject(parent)
     , _config(config)
 {
@@ -101,7 +107,8 @@ TCPWorker::~TCPWorker()
 
 bool TCPWorker::isConnected() const
 {
-    return (_socket && _socket->isOpen() && (_socket->state() == QAbstractSocket::ConnectedState));
+    // Called cross-thread from TCPLink; must not touch the thread-affine _socket
+    return _isConnected;
 }
 
 void TCPWorker::setupSocket()
@@ -122,13 +129,10 @@ void TCPWorker::setupSocket()
     if (TCPLinkLog().isDebugEnabled()) {
         // (void) connect(_socket, &QTcpSocket::bytesWritten, this, &TCPWorker::_onSocketBytesWritten);
 
-        (void) connect(_socket, &QTcpSocket::stateChanged, this, [](QTcpSocket::SocketState state) {
-            qCDebug(TCPLinkLog) << "TCP State Changed:" << state;
-        });
+        (void) connect(_socket, &QTcpSocket::stateChanged, this, [](QTcpSocket::SocketState state) { qCDebug(TCPLinkLog) << "TCP State Changed:" << state; });
 
-        (void) connect(_socket, &QTcpSocket::hostFound, this, [this]() {
-            qCDebug(TCPLinkLog) << "TCP Host Found" << _socket->peerName() << _socket->peerAddress() << _socket->peerPort();
-        });
+        (void) connect(
+            _socket, &QTcpSocket::hostFound, this, [this]() { qCDebug(TCPLinkLog) << "TCP Host Found" << _socket->peerName() << _socket->peerAddress() << _socket->peerPort(); });
     }
 }
 
@@ -178,7 +182,7 @@ void TCPWorker::disconnectFromHost()
     }
 }
 
-void TCPWorker::writeData(const QByteArray &data)
+void TCPWorker::writeData(const QByteArray& data)
 {
     if (data.isEmpty()) {
         emit errorOccurred(tr("Data to Send is Empty"));
@@ -209,6 +213,7 @@ void TCPWorker::writeData(const QByteArray &data)
 void TCPWorker::_onSocketConnected()
 {
     qCDebug(TCPLinkLog) << "Socket connected:" << _config->host() << _config->port();
+    _isConnected = true;
     _errorEmitted = false;
     emit connected();
 }
@@ -216,6 +221,7 @@ void TCPWorker::_onSocketConnected()
 void TCPWorker::_onSocketDisconnected()
 {
     qCDebug(TCPLinkLog) << "Socket disconnected:" << _config->host() << _config->port();
+    _isConnected = false;
     _errorEmitted = false;
     emit disconnected();
 }
@@ -245,7 +251,7 @@ void TCPWorker::_onSocketErrorOccurred(QAbstractSocket::SocketError socketError)
 
 /*===========================================================================*/
 
-TCPLink::TCPLink(SharedLinkConfigurationPtr &config, QObject *parent)
+TCPLink::TCPLink(SharedLinkConfigurationPtr& config, QObject* parent)
     : LinkInterface(config, parent)
     , _tcpConfig(qobject_cast<const TCPConfiguration*>(config.get()))
     , _worker(new TCPWorker(_tcpConfig))
@@ -272,14 +278,14 @@ TCPLink::TCPLink(SharedLinkConfigurationPtr &config, QObject *parent)
 TCPLink::~TCPLink()
 {
     if (isConnected()) {
-        (void) QMetaObject::invokeMethod(_worker, "disconnectFromHost", Qt::BlockingQueuedConnection);
+        // Queued, not blocking: keeps a wedged worker from hanging the destructor before
+        // _shutdownWorkerThread can bound the wait. If quit() beats the queued call,
+        // ~TCPWorker still disconnects on thread finish.
+        (void) QMetaObject::invokeMethod(_worker, "disconnectFromHost", Qt::QueuedConnection);
         _onDisconnected();
     }
 
-    _workerThread->quit();
-    if (!_workerThread->wait(DISCONNECT_TIMEOUT_MS)) {
-        qCWarning(TCPLinkLog) << "Failed to wait for TCP Thread to close";
-    }
+    _shutdownWorkerThread(_workerThread, TCPLinkLog());
 
     qCDebug(TCPLinkLog) << this;
 }
@@ -314,18 +320,18 @@ void TCPLink::_onDisconnected()
     }
 }
 
-void TCPLink::_onErrorOccurred(const QString &errorString)
+void TCPLink::_onErrorOccurred(const QString& errorString)
 {
     qCWarning(TCPLinkLog) << "Communication error:" << errorString;
     emit communicationError(tr("TCP Link Error"), tr("Link %1: (Host: %2 Port: %3) %4").arg(_tcpConfig->name(), _tcpConfig->host()).arg(_tcpConfig->port()).arg(errorString));
 }
 
-void TCPLink::_onDataReceived(const QByteArray &data)
+void TCPLink::_onDataReceived(const QByteArray& data)
 {
     emit bytesReceived(this, data);
 }
 
-void TCPLink::_onDataSent(const QByteArray &data)
+void TCPLink::_onDataSent(const QByteArray& data)
 {
     emit bytesSent(this, data);
 }

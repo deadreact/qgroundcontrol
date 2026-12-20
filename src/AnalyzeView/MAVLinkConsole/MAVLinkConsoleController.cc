@@ -1,4 +1,9 @@
 #include "MAVLinkConsoleController.h"
+
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+
+#include "MAVLinkLib.h"
 #include "MAVLinkProtocol.h"
 #include "MultiVehicleManager.h"
 #include "QGCLoggingCategory.h"
@@ -6,12 +11,9 @@
 #include "Vehicle.h"
 #include "VehicleLinkManager.h"
 
-#include <QtGui/QGuiApplication>
-#include <QtGui/QClipboard>
-
 QGC_LOGGING_CATEGORY(MAVLinkConsoleControllerLog, "AnalyzeView.MAVLinkConsoleController")
 
-MAVLinkConsoleController::MAVLinkConsoleController(QObject *parent)
+MAVLinkConsoleController::MAVLinkConsoleController(QObject* parent)
     : QStringListModel(parent)
     , _palette(new QGCPalette(this))
 {
@@ -32,13 +34,13 @@ MAVLinkConsoleController::~MAVLinkConsoleController()
     qCDebug(MAVLinkConsoleControllerLog) << this;
 }
 
-void MAVLinkConsoleController::sendCommand(const QString &command)
+void MAVLinkConsoleController::sendCommand(const QString& command)
 {
     QString output = command;
 
     // there might be multiple commands, add them separately to the history
     const QStringList lines = output.split('\n');
-    for (const QString &line : lines) {
+    for (const QString& line : lines) {
         if (!line.isEmpty()) {
             _history.append(line);
         }
@@ -49,7 +51,7 @@ void MAVLinkConsoleController::sendCommand(const QString &command)
     _cursorHomePos = -1;
 }
 
-QString MAVLinkConsoleController::handleClipboard(const QString &command_pre)
+QString MAVLinkConsoleController::handleClipboard(const QString& command_pre)
 {
     QString clipboardData = command_pre + QGuiApplication::clipboard()->text();
 
@@ -63,9 +65,9 @@ QString MAVLinkConsoleController::handleClipboard(const QString &command_pre)
     return clipboardData;
 }
 
-void MAVLinkConsoleController::_setActiveVehicle(Vehicle *vehicle)
+void MAVLinkConsoleController::_setActiveVehicle(Vehicle* vehicle)
 {
-    for (QMetaObject::Connection &con : _connections) {
+    for (QMetaObject::Connection& con : _connections) {
         (void) disconnect(con);
     }
     _connections.clear();
@@ -82,9 +84,11 @@ void MAVLinkConsoleController::_setActiveVehicle(Vehicle *vehicle)
     }
 }
 
-void MAVLinkConsoleController::_receiveData(uint8_t device, uint8_t flags, uint16_t timeout, uint32_t baudrate, const QByteArray &data)
+void MAVLinkConsoleController::_receiveData(uint8_t device, uint8_t flags, uint16_t timeout, uint32_t baudrate, const QByteArray& data)
 {
-    Q_UNUSED(flags); Q_UNUSED(timeout); Q_UNUSED(baudrate);
+    Q_UNUSED(flags);
+    Q_UNUSED(timeout);
+    Q_UNUSED(baudrate);
 
     if (device != SERIAL_CONTROL_DEV_SHELL) {
         return;
@@ -125,7 +129,7 @@ void MAVLinkConsoleController::_receiveData(uint8_t device, uint8_t flags, uint1
     }
 }
 
-void MAVLinkConsoleController::_sendSerialData(const QByteArray &data, bool close)
+void MAVLinkConsoleController::_sendSerialData(const QByteArray& data, bool close)
 {
     if (!_vehicle) {
         qCWarning(MAVLinkConsoleControllerLog) << "_sendSerialData called with no active vehicle";
@@ -143,33 +147,23 @@ void MAVLinkConsoleController::_sendSerialData(const QByteArray &data, bool clos
         QByteArray chunk(output.left(MAVLINK_MSG_SERIAL_CONTROL_FIELD_DATA_LEN));
         const int dataSize = chunk.size();
 
-        // Ensure the buffer is large enough, as the MAVLink parser expects MAVLINK_MSG_SERIAL_CONTROL_FIELD_DATA_LEN bytes
+        // Ensure the buffer is large enough, as the MAVLink parser expects MAVLINK_MSG_SERIAL_CONTROL_FIELD_DATA_LEN
+        // bytes
         (void) chunk.append(MAVLINK_MSG_SERIAL_CONTROL_FIELD_DATA_LEN - chunk.size(), '\0');
 
-        const uint8_t flags = close ? 0 : SERIAL_CONTROL_FLAG_EXCLUSIVE |  SERIAL_CONTROL_FLAG_RESPOND | SERIAL_CONTROL_FLAG_MULTI;
+        const uint8_t flags = close ? 0 : SERIAL_CONTROL_FLAG_EXCLUSIVE | SERIAL_CONTROL_FLAG_RESPOND | SERIAL_CONTROL_FLAG_MULTI;
 
         mavlink_message_t msg;
         (void) mavlink_msg_serial_control_pack_chan(
-            MAVLinkProtocol::instance()->getSystemId(),
-            MAVLinkProtocol::getComponentId(),
-            sharedLink->mavlinkChannel(),
-            &msg,
-            SERIAL_CONTROL_DEV_SHELL,
-            flags,
-            0,
-            0,
-            dataSize,
-            reinterpret_cast<uint8_t*>(chunk.data()),
-            _vehicle->id(),
-            _vehicle->defaultComponentId()
-        );
+            MAVLinkProtocol::instance()->getSystemId(), MAVLinkProtocol::getComponentId(), sharedLink->mavlinkChannel(), &msg, SERIAL_CONTROL_DEV_SHELL, flags, 0, 0, dataSize,
+            reinterpret_cast<uint8_t*>(chunk.data()), _vehicle->id(), _vehicle->defaultComponentId());
 
         (void) _vehicle->sendMessageOnLinkThreadSafe(sharedLink.get(), msg);
         (void) output.remove(0, chunk.size());
     }
 }
 
-bool MAVLinkConsoleController::_processANSItext(QByteArray &line)
+bool MAVLinkConsoleController::_processANSItext(QByteArray& line)
 {
     // Iterate over the incoming buffer to parse off known ANSI control codes
     for (int i = 0; i < line.size(); i++) {
@@ -225,7 +219,7 @@ bool MAVLinkConsoleController::_processANSItext(QByteArray &line)
             }
 
             // Even if we didn't understand this ANSI code, remove the 4th char
-            (void) line.remove(i + 3,1);
+            (void) line.remove(i + 3, 1);
             break;
         default:
             continue;
@@ -239,9 +233,9 @@ bool MAVLinkConsoleController::_processANSItext(QByteArray &line)
     return true;
 }
 
-QString MAVLinkConsoleController::_transformLineForRichText(const QString &line) const
+QString MAVLinkConsoleController::_transformLineForRichText(const QString& line) const
 {
-    QString ret = line.toHtmlEscaped().replace(" ","&nbsp;").replace("\t", "&nbsp;&nbsp;&nbsp;&nbsp;");
+    QString ret = line.toHtmlEscaped().replace(" ", "&nbsp;").replace("\t", "&nbsp;&nbsp;&nbsp;&nbsp;");
 
     if (ret.startsWith("WARN", Qt::CaseSensitive)) {
         (void) ret.replace(0, 4, "<font color=\"" + _palette->colorOrange().name() + "\">WARN</font>");
@@ -266,7 +260,7 @@ QString MAVLinkConsoleController::_getText() const
     return ret;
 }
 
-void MAVLinkConsoleController::_writeLine(int line, const QByteArray &text)
+void MAVLinkConsoleController::_writeLine(int line, const QByteArray& text)
 {
     const int rc = rowCount();
     if (line >= rc) {
@@ -291,7 +285,7 @@ void MAVLinkConsoleController::_writeLine(int line, const QByteArray &text)
     _cursorX += text.size();
 }
 
-void MAVLinkConsoleController::CommandHistory::append(const QString &command)
+void MAVLinkConsoleController::CommandHistory::append(const QString& command)
 {
     if (!command.isEmpty()) {
         // do not append duplicates
@@ -306,7 +300,7 @@ void MAVLinkConsoleController::CommandHistory::append(const QString &command)
     _index = _history.length();
 }
 
-QString MAVLinkConsoleController::CommandHistory::up(const QString &current)
+QString MAVLinkConsoleController::CommandHistory::up(const QString& current)
 {
     if (_index <= 0) {
         return current;
@@ -320,7 +314,7 @@ QString MAVLinkConsoleController::CommandHistory::up(const QString &current)
     return QStringLiteral("");
 }
 
-QString MAVLinkConsoleController::CommandHistory::down(const QString &current)
+QString MAVLinkConsoleController::CommandHistory::down(const QString& current)
 {
     if (_index >= _history.length()) {
         return current;

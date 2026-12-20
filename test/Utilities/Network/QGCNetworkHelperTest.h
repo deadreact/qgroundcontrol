@@ -33,6 +33,7 @@ private slots:
     void _testIsValidUrl();
     void _testIsHttpUrl();
     void _testIsHttpsUrl();
+    UT_PARAMETERIZED_TEST(_testIsValidHttpUrl);
     void _testNormalizeUrl();
     void _testEnsureScheme();
     void _testBuildUrlFromMap();
@@ -48,6 +49,7 @@ private slots:
     void _testCreateBasicAuthCredentials();
     void _testSetBasicAuthHeader();
     void _testSetBearerTokenHeader();
+    void _testCreateNetworkManager();
     void _testLooksLikeJson();
     void _testErrorMessageNullReply();
     void _testRedirectUrlResolvesRelativeTarget();

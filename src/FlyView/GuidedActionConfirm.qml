@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
@@ -89,8 +88,10 @@ Item {
         spacing:    ScreenTools.defaultFontPixelWidth
 
         QGCDelayButton {
+            objectName:         "guidedActionConfirmButton"
             text:               control.title
             enabled:            true
+            primary:            true
 
             onActivated: {
                 control.visible = false
@@ -117,14 +118,20 @@ Item {
             visible:            text !== ""
         }
 
-        QGCColoredImage {
-            id:                 closeButton
-            Layout.alignment:   Qt.AlignTop
-            width:              height
-            height:             ScreenTools.defaultFontPixelHeight * 0.5
-            source:             "/res/XDelete.svg"
-            fillMode:           Image.PreserveAspectFit
-            color:              qgcPal.text
+        Item {
+            id:                     closeButton
+            Layout.alignment:       Qt.AlignTop
+            Layout.preferredWidth:  ScreenTools.minTouchPixels
+            Layout.preferredHeight: ScreenTools.minTouchPixels
+
+            QGCColoredImage {
+                anchors.centerIn:   parent
+                width:              height
+                height:             ScreenTools.defaultFontPixelHeight * 0.5
+                source:             "/res/XDelete.svg"
+                fillMode:           Image.PreserveAspectFit
+                color:              qgcPal.textPrimary
+            }
 
             QGCMouseArea {
                 fillItem:   parent

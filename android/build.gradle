@@ -6,7 +6,7 @@ buildscript {
 
     dependencies {
         classpath 'com.android.tools.build:gradle:9.2.1'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20"
     }
 }
 
@@ -22,14 +22,15 @@ dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
     //noinspection GradleDependency
     implementation 'androidx.core:core:1.18.0'
-    implementation 'com.github.mik3y:usb-serial-for-android:3.10.0'
+    implementation 'com.github.mik3y:usb-serial-for-android:3.12.0'
     testImplementation 'junit:junit:4.13.2'
 }
 
 def resolveCpmJavaSourceDir = {
-    // CMake copies CPM Java dependencies into <CMAKE_BINARY_DIR>/extra_java_sources.
-    // androiddeployqt copies this build.gradle into <CMAKE_BINARY_DIR>/android-build-*/,
-    // so the CPM sources are the sibling 'extra_java_sources' of the Gradle project dir.
+    // CMake copies CPM Java dependencies and GStreamer plugin Java sources into
+    // <CMAKE_BINARY_DIR>/extra_java_sources. androiddeployqt copies this build.gradle into
+    // <CMAKE_BINARY_DIR>/android-build-*/, so the CPM sources are the sibling
+    // 'extra_java_sources' of the Gradle project dir.
     final File cpmDir = new File(project.projectDir.parentFile, 'extra_java_sources')
     return cpmDir.exists() ? cpmDir : null
 }
@@ -49,10 +50,10 @@ android {
      * Changing them manually might break the compilation!
      *******************************************************/
 
-    namespace androidPackageName
+    namespace = androidPackageName
     compileSdkVersion androidCompileSdkVersion
     buildToolsVersion androidBuildToolsVersion
-    ndkVersion androidNdkVersion
+    ndkVersion = androidNdkVersion
 
     sourceSets {
         main {
@@ -72,7 +73,9 @@ android {
             res.srcDirs = [qtAndroidDir + '/res', 'res']
             resources.srcDirs = ['resources']
             renderscript.srcDirs = ['src']
-            assets.srcDirs = ['assets']
+            // CMake stages GStreamer's CA bundle and license notice into <CMAKE_BINARY_DIR>/extra_assets, the
+            // sibling of the Gradle project dir (see resolveCpmJavaSourceDir); missing asset dirs are ignored.
+            assets.srcDirs = ['assets', '../extra_assets']
             jniLibs.srcDirs = ['libs']
         }
         test {
@@ -89,13 +92,28 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // Let JVM unit tests call android.jar stubs such as android.util.Log, which otherwise throw.
+        unitTests.returnDefaultValues = true
+        unitTests.all {
+            // QGCUsbSerialDeviceFilterTest reads it, so a change to it has to run the tests again.
+            inputs.file('res/xml/device_filter.xml')
+            // Gradle prints only the class and line of a failed test's exception otherwise, without what the test
+            // expected and what it got.
+            testLogging {
+                events 'failed'
+                exceptionFormat = 'full'
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
 
     lint {
-        abortOnError = false
+        abortOnError = true
         checkReleaseBuilds = true
         lintConfig = file("lint.xml")
     }
@@ -107,12 +125,11 @@ android {
 
     packagingOptions {
         jniLibs {
-            useLegacyPackaging = legacyPackaging
+            useLegacyPackaging = legacyPackaging.toBoolean()
         }
     }
 
     defaultConfig {
-        resConfig "en"
         minSdkVersion qtMinSdkVersion
         targetSdkVersion qtTargetSdkVersion
         ndk.abiFilters = qtTargetAbiList.split(",")

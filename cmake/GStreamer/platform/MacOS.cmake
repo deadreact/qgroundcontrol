@@ -1,165 +1,113 @@
-# macOS GStreamer SDK discovery — invoked by Orchestrator.cmake.
+# macOS GStreamer: SDK discovery, invoked by Orchestrator.cmake, and the installer qgc_gst_install_platform_sdk
+# (Install.cmake) runs.
 
-macro(_qgc_discover_macos_sdk)
-    if(NOT DEFINED GStreamer_ROOT_DIR)
-        if(EXISTS "/Library/Frameworks/GStreamer.framework")
-            set(GStreamer_ROOT_DIR "/Library/Frameworks/GStreamer.framework/Versions/1.0")
-        else()
-            foreach(_brew_prefix IN ITEMS "/opt/homebrew/opt/gstreamer" "/usr/local/opt/gstreamer")
-                if(EXISTS "${_brew_prefix}")
-                    set(GStreamer_ROOT_DIR "${_brew_prefix}")
-                    set(GStreamer_USE_FRAMEWORK OFF)
-                    message(STATUS "GStreamer: Using Homebrew at ${GStreamer_ROOT_DIR}")
-                    break()
-                endif()
-            endforeach()
-        endif()
-    endif()
+include_guard(GLOBAL)
 
-    if(NOT DEFINED GStreamer_ROOT_DIR OR NOT EXISTS "${GStreamer_ROOT_DIR}")
-        gstreamer_resolve_or_download_sdk(
-            PLATFORM         macos
-            CACHE_SUBDIR     "gstreamer-mac-${GStreamer_FIND_VERSION}"
-            FILENAME_PRIMARY "gstreamer.pkg"
-            FILENAME_SECONDARY "gstreamer-devel.pkg"
-            CACHE_DIR_OUT    _gst_mac_cache_dir
-            ARCHIVE_OUT      _gst_mac_pkg
-            ARCHIVE2_OUT     _gst_mac_devel_pkg
-        )
-        set(_gst_mac_expanded "${_gst_mac_cache_dir}/expanded")
-        set(_gst_mac_devel_expanded "${_gst_mac_cache_dir}/expanded-devel")
-        set(_gst_mac_root "${_gst_mac_cache_dir}/root")
-        set(_gst_mac_required_plugin_dir "${_gst_mac_root}/lib/gstreamer-1.0")
-        set(_gst_mac_required_include_dir "${_gst_mac_root}/include/gstreamer-1.0")
-        set(_gst_mac_required_pc_file "${_gst_mac_root}/lib/pkgconfig/gstreamer-1.0.pc")
-
-        if(EXISTS "${_gst_mac_root}/.merge_complete")
-            if(NOT EXISTS "${_gst_mac_required_plugin_dir}"
-               OR NOT EXISTS "${_gst_mac_required_include_dir}"
-               OR NOT EXISTS "${_gst_mac_required_pc_file}")
-                message(STATUS "GStreamer: cached macOS SDK is incomplete; rebuilding cache")
-                file(REMOVE_RECURSE "${_gst_mac_root}" "${_gst_mac_expanded}" "${_gst_mac_devel_expanded}")
-            endif()
-        endif()
-
-        if(NOT EXISTS "${_gst_mac_root}/.merge_complete")
-            file(REMOVE_RECURSE "${_gst_mac_root}")
-            file(REMOVE_RECURSE "${_gst_mac_expanded}" "${_gst_mac_devel_expanded}")
-
-            _qgc_pkgutil_expand_and_validate("${_gst_mac_pkg}" "${_gst_mac_expanded}" "macOS runtime")
-            _qgc_pkgutil_expand_and_validate("${_gst_mac_devel_pkg}" "${_gst_mac_devel_expanded}" "macOS devel")
-
-            file(MAKE_DIRECTORY "${_gst_mac_root}")
-            foreach(_expanded_dir IN ITEMS "${_gst_mac_expanded}" "${_gst_mac_devel_expanded}")
-                file(GLOB _sub_pkg_dirs "${_expanded_dir}/*.pkg")
-                foreach(_pkg_dir IN LISTS _sub_pkg_dirs)
-                    if(EXISTS "${_pkg_dir}/Payload")
-                        file(GLOB _payload_entries "${_pkg_dir}/Payload/*")
-                        foreach(_entry IN LISTS _payload_entries)
-                            cmake_path(GET _entry FILENAME _entry_name)
-                            if(_entry_name STREQUAL "Headers")
-                                continue()
-                            endif()
-                            cmake_path(IS_PREFIX _gst_mac_root "${_gst_mac_root}/${_entry_name}" NORMALIZE _is_safe)
-                            if(NOT _is_safe)
-                                message(FATAL_ERROR "GStreamer: Path traversal detected in extracted SDK entry: ${_entry_name}")
-                            endif()
-                            if(IS_SYMLINK "${_entry}")
-                                get_filename_component(_link_target "${_entry}" REALPATH)
-                                cmake_path(IS_PREFIX _expanded_dir "${_link_target}" NORMALIZE _link_safe)
-                                if(NOT _link_safe)
-                                    message(FATAL_ERROR "GStreamer: SDK entry '${_entry_name}' symlinks outside the payload: ${_link_target}")
-                                endif()
-                            endif()
-                            file(COPY "${_entry}" DESTINATION "${_gst_mac_root}")
-                        endforeach()
-                    endif()
-                endforeach()
-            endforeach()
-            file(TOUCH "${_gst_mac_root}/.merge_complete")
-        endif()
-
-        if(NOT EXISTS "${_gst_mac_required_plugin_dir}"
-           OR NOT EXISTS "${_gst_mac_required_include_dir}"
-           OR NOT EXISTS "${_gst_mac_required_pc_file}")
-            file(REMOVE_RECURSE "${_gst_mac_root}" "${_gst_mac_expanded}" "${_gst_mac_devel_expanded}")
-            message(FATAL_ERROR "Downloaded macOS GStreamer SDK is incomplete "
-                "(required runtime/devel artifacts were not found).\n"
-                "Install manually from https://gstreamer.freedesktop.org/download/ or set GStreamer_ROOT_DIR.")
-        endif()
-
-        set(GStreamer_ROOT_DIR "${_gst_mac_root}")
-        set(GStreamer_USE_FRAMEWORK OFF)
+# _qgc_gst_discover_macos_sdk()
+# Uses the SDK under GStreamer_ROOT_DIR (the user's, or the one an earlier configure downloaded), else downloads the
+# official runtime and devel packages. The SDK is read with a pkg-config of the host (cached PKG_CONFIG_EXECUTABLE).
+# cmake-lint: disable=C0103
+function(_qgc_gst_discover_macos_sdk)
+    if(NOT GStreamer_ROOT_DIR OR NOT EXISTS "${GStreamer_ROOT_DIR}")
+        _qgc_gst_space_free_download_cache()
+        _qgc_gst_acquire_macos_sdk(GStreamer_ROOT_DIR)
         set(GStreamer_AUTO_DOWNLOADED TRUE)
     endif()
 
-    # User-supplied GStreamer_ROOT_DIR skips detection above; re-derive flat-vs-framework from the layout so a
-    # flat (Homebrew/CPM) tree doesn't hit the framework branch and FATAL_ERROR.
-    if(GStreamer_USE_FRAMEWORK AND NOT GStreamer_ROOT_DIR MATCHES "\\.framework"
-       AND EXISTS "${GStreamer_ROOT_DIR}/lib/gstreamer-1.0")
-        message(STATUS "GStreamer: ${GStreamer_ROOT_DIR} is a flat SDK layout; disabling framework mode")
-        set(GStreamer_USE_FRAMEWORK OFF)
-    endif()
-
-    if(GStreamer_USE_FRAMEWORK)
-        if(NOT DEFINED GSTREAMER_FRAMEWORK_PATH)
-            cmake_path(CONVERT "${GStreamer_ROOT_DIR}/../.." TO_CMAKE_PATH_LIST _gst_mac_fwpath NORMALIZE)
-        else()
-            set(_gst_mac_fwpath "${GSTREAMER_FRAMEWORK_PATH}")
-        endif()
-        gstreamer_create_layout_target(
-            SDK_ROOT         "${GStreamer_ROOT_DIR}"
-            TYPE             FRAMEWORK
-            FRAMEWORK_BUNDLE "${_gst_mac_fwpath}"
-        )
-    else()
-        gstreamer_create_layout_target(
-            SDK_ROOT "${GStreamer_ROOT_DIR}"
-            TYPE     FLAT
+    # Homebrew's libraries and plugins load each other by absolute paths under its prefix, so an app bundle made from
+    # them would not carry its own GStreamer.
+    if(GStreamer_ROOT_DIR MATCHES "/(Cellar|opt)/gstreamer(/|$)" OR EXISTS "${GStreamer_ROOT_DIR}/bin/brew")
+        message(
+            FATAL_ERROR "GStreamer: GStreamer_ROOT_DIR '${GStreamer_ROOT_DIR}' is Homebrew's GStreamer, which cannot "
+                        "be bundled into the app. Unset GStreamer_ROOT_DIR to download the official SDK."
         )
     endif()
 
-    if(GStreamer_USE_FRAMEWORK)
-        gstreamer_apply_pkgconfig_env(
-            MODE SDK
-            PKG_CONFIG_EXE "${GStreamer_ROOT_DIR}/bin/pkg-config"
-            LIBDIR "${GSTREAMER_LIB_PATH}/pkgconfig" "${GSTREAMER_PLUGIN_PATH}/pkgconfig"
-        )
-    else()
-        _qgc_find_apple_pkg_config(PKG_CONFIG_EXECUTABLE)
-        gstreamer_apply_pkgconfig_env(
-            MODE SDK
-            LIBDIR "${GSTREAMER_LIB_PATH}/pkgconfig" "${GSTREAMER_PLUGIN_PATH}/pkgconfig"
-        )
-    endif()
-endmacro()
+    qgc_gst_resolve_layout(SDK_ROOT "${GStreamer_ROOT_DIR}")
+    _qgc_gst_find_apple_pkg_config(PKG_CONFIG_EXECUTABLE)
+    qgc_gst_apply_pkgconfig_env(MODE SDK LIBDIR "${GSTREAMER_LIB_PATH}/pkgconfig" "${GSTREAMER_PLUGIN_PATH}/pkgconfig")
+    _qgc_gst_return_discovery()
+endfunction()
 
-# Apple framework overlay — when GStreamer.framework is in use, link the framework
-# directly and add its Headers to the include path. Called from the pkg-config
-# branch only (iOS uses xcframework which bypasses this entirely).
-# Converted from macro to function in PR5: only mutates GLOBAL imported targets
-# and the layout target, so PARENT_SCOPE leakage isn't needed.
-function(_qgc_apply_macos_framework_overlay)
-    if(NOT GSTREAMER_FRAMEWORK_PATH)
-        message(FATAL_ERROR
-            "_qgc_apply_macos_framework_overlay requires GSTREAMER_FRAMEWORK_PATH; "
-            "ensure gstreamer_create_layout_target(TYPE FRAMEWORK FRAMEWORK_BUNDLE ...) ran first.")
+# qgc_gst_install_macos_sdk(<app_name> <plugin_dest_out>)
+# Stages the SDK's plugins, GIO modules and helpers and the libraries those load into <app_name>.app, with their rpath
+# fixups, then the notice; sets <plugin_dest_out> to the plugin directory, relative to the install prefix. gioopenssl
+# verifies against the Keychain, so the SDK's CA bundle stays out.
+function(qgc_gst_install_macos_sdk app_name plugin_dest_out)
+    qgc_gst_layout_get(LIB_PATH _gst_lib_path)
+    qgc_gst_layout_get(PLUGIN_PATH _gst_plugin_path)
+    qgc_gst_layout_get(PLUGIN_SCANNER_PATH _gst_scanner_path)
+    qgc_gst_layout_get(GIO_MODULE_PATH _gst_gio_module_path)
+    # Relative to the install prefix; install(CODE) prepends $ENV{DESTDIR}${CMAKE_INSTALL_PREFIX} at install time.
+    set(_mac_fw_dest "${app_name}.app/Contents/Frameworks")
+    set(_mac_lib_dest "${app_name}.app/Contents/lib")
+    set(_mac_libexec_dest "${app_name}.app/Contents/libexec/gstreamer-1.0")
+
+    _qgc_gst_begin_runtime_closure()
+    set(_plugin_dest "${_mac_lib_dest}/gstreamer-1.0")
+    qgc_gst_install_plugins("${_gst_plugin_path}" "${_plugin_dest}" "libgst" "dylib")
+    # The official SDK's GIO modules are .so files, unlike its plugins.
+    qgc_gst_install_gio_modules("${_gst_gio_module_path}" "${_mac_lib_dest}/gio/modules" "so")
+    # libproxy, which the giolibproxy module links, loads its backend as @rpath/libproxy/<backend>: from libproxy/
+    # beside the bundled libproxy, through the executable's rpath.
+    file(GLOB _gst_libproxy_backends "${_gst_lib_path}/libproxy/*.dylib")
+    _qgc_gst_install_files("${_mac_fw_dest}/libproxy" ${_gst_libproxy_backends})
+    # The plugin scanner is installed before the rpath fixup below, which patches the installed copy.
+    set(_gst_helpers "")
+    if(EXISTS "${_gst_scanner_path}/gst-plugin-scanner")
+        list(APPEND _gst_helpers "${_gst_scanner_path}/gst-plugin-scanner")
     endif()
-    set(CMAKE_FIND_FRAMEWORK ONLY)
-    cmake_path(GET GSTREAMER_FRAMEWORK_PATH PARENT_PATH _gst_framework_parent)
-    find_library(_gst_framework_bundle GStreamer
-        PATHS
-            "${_gst_framework_parent}"
-            "${GSTREAMER_FRAMEWORK_PATH}"
-            "/Library/Frameworks"
+    _qgc_gst_install_files("${_mac_libexec_dest}" PROGRAMS ${_gst_helpers})
+    _qgc_gst_install_runtime_closure("${_mac_fw_dest}")
+
+    # Entry "<dir>:<rpath>:<glob>" — libexec helpers are extensionless, so * not *.dylib.
+    foreach(
+        _rpath_dir IN ITEMS "${_plugin_dest}:@loader_path/../../Frameworks:*.dylib" "${_mac_lib_dest}/gio/modules:@loader_path/../../../Frameworks:*.so"
+                            "${_mac_libexec_dest}:@loader_path/../../Frameworks:*"
     )
-    if(NOT _gst_framework_bundle)
-        message(FATAL_ERROR "GStreamer: Could not locate GStreamer.framework")
-    endif()
-    target_link_libraries(GStreamer::GStreamer INTERFACE ${_gst_framework_bundle})
-    target_include_directories(GStreamer::GStreamer INTERFACE "${_gst_framework_bundle}/Headers")
-    target_compile_definitions(GStreamer::GStreamer INTERFACE QGC_GST_MACOS_FRAMEWORK)
-    # Stash the discovered framework bundle path on GStreamer::Layout so the
-    # install helpers read it via gstreamer_layout_get instead of via cache pickup.
-    gstreamer_layout_set(FRAMEWORK_BUNDLE "${_gst_framework_bundle}")
+        string(REPLACE ":" ";" _parts "${_rpath_dir}")
+        list(GET _parts 0 _dir)
+        list(GET _parts 1 _rpath)
+        list(GET _parts 2 _glob)
+        install(
+            CODE "
+            file(GLOB _libs \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${_dir}/${_glob}\")
+            foreach(_lib \${_libs})
+                if(IS_DIRECTORY \"\${_lib}\")
+                    continue()
+                endif()
+                execute_process(
+                    COMMAND otool -l \"\${_lib}\"
+                    OUTPUT_VARIABLE _otool_out
+                    RESULT_VARIABLE _otool_rc
+                    ERROR_VARIABLE  _otool_err
+                )
+                if(NOT _otool_rc EQUAL 0)
+                    # otool failed: empty output would make the FIND below wrongly
+                    # conclude 'rpath absent' and add a duplicate — skip and warn.
+                    message(WARNING \"GStreamer: otool -l failed for \${_lib} (rc=\${_otool_rc}): \${_otool_err}; \"
+                                    \"skipping rpath fixup\")
+                    continue()
+                endif()
+                string(FIND \"\${_otool_out}\" \"${_rpath}\" _has_rpath)
+                if(_has_rpath EQUAL -1)
+                    execute_process(
+                        COMMAND install_name_tool -add_rpath \"${_rpath}\" \"\${_lib}\"
+                        RESULT_VARIABLE _int_rc
+                        ERROR_VARIABLE _int_err
+                    )
+                    if(NOT _int_rc EQUAL 0)
+                        message(WARNING \"GStreamer: install_name_tool -add_rpath failed for \${_lib}: \${_int_err}\")
+                    endif()
+                endif()
+            endforeach()
+        "
+        )
+    endforeach()
+
+    _qgc_gst_install_notice("${app_name}.app/Contents/Resources/licenses/gstreamer")
+    set(${plugin_dest_out}
+        "${_plugin_dest}"
+        PARENT_SCOPE
+    )
 endfunction()

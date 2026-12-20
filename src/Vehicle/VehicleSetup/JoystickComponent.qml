@@ -131,43 +131,47 @@ SetupPage {
                                         Dialog.Yes | Dialog.No,
                                         function() { joystickManager.activeJoystickEnabledForActiveVehicle = true });
                         }
+
+                        function onHalfRangeStickSuspected(stickFunctionName, channel) {
+                            if (!_activeJoystick || !_activeJoystick.gamepadMappingAvailable || _activeJoystick.rawJoystickMode) {
+                                return;
+                            }
+                            QGroundControl.showMessageDialog(
+                                        root,
+                                        qsTr("Joystick Misdetected as Gamepad?"),
+                                        qsTr("The %1 input only moves through the top half of its range. This usually means an RC transmitter was misdetected as a gamepad.\n\nSwitch to raw joystick mode and calibrate again?").arg(stickFunctionName),
+                                        Dialog.Yes | Dialog.No,
+                                        function() { _activeJoystick.setRawJoystickMode(true) });
+                        }
                     }
 
                     Component {
                         id: _additionalSetupComponent
 
-                        ColumnLayout {
-                            spacing: ScreenTools.defaultFontPixelHeight / 2
+                        QGCGroupBox {
+                            contentSpacing: ScreenTools.defaultFontPixelHeight / 2
+                            showDividers: false
                             enabled: !controller.calibrating
 
-                            QGCTabBar {
-                                id: tabBar
-                                Layout.fillWidth: true
+                            QGCGroupBoxTab {
+                                title: qsTr("Buttons")
 
-                                QGCTabButton {
-                                    text: qsTr("Buttons")
-                                    checked: true
-                                }
-
-                                QGCTabButton {
-                                    text: qsTr("Settings")
-                                    checked: false
+                                JoystickComponentButtons {
+                                    id: joystickButtons
+                                    Layout.fillWidth: true
+                                    joystick: _activeJoystick
+                                    controller: _controller
                                 }
                             }
 
-                            JoystickComponentButtons {
-                                id: joystickButtons
-                                Layout.fillWidth: true
-                                joystick: _activeJoystick
-                                controller: _controller
-                                visible: tabBar.currentIndex === 0
-                            }
+                            QGCGroupBoxTab {
+                                title: qsTr("Settings")
 
-                            JoystickComponentSettings {
-                                id: joystickSettings
-                                Layout.fillWidth: true
-                                joystick: _activeJoystick
-                                visible: tabBar.currentIndex === 1
+                                JoystickComponentSettings {
+                                    id: joystickSettings
+                                    Layout.fillWidth: true
+                                    joystick: _activeJoystick
+                                }
                             }
                         }
                     }

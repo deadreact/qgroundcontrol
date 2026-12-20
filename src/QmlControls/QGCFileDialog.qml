@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Qt.labs.platform as Labs
 
 import QGroundControl
 import QGroundControl.Controls
@@ -18,6 +17,8 @@ Item {
     property string title
     property bool   selectFolder:   false
     property string defaultSuffix:  ""
+
+    readonly property string allFilesFilter: qsTr("All Files") + " (*)"
 
     signal acceptedForLoad(string file)
     signal acceptedForSave(string file)
@@ -124,7 +125,7 @@ Item {
 
     FileDialog {
         id:             fullFileDialog
-        currentFolder:  "file:///" + _root.folder
+        currentFolder:  QGCFileDialogController.localFileToUrl(_root.folder)
         nameFilters:    _root.nameFilters ? _root.nameFilters : []
         title:          _root.title
         defaultSuffix:  _root.defaultSuffix
@@ -140,12 +141,12 @@ Item {
         onRejected: _root.rejected()
     }
 
-    Labs.FolderDialog {
+    FolderDialog {
         id:             fullFolderDialog
-        currentFolder:  "file:///" + _root.folder
+        currentFolder:  QGCFileDialogController.localFileToUrl(_root.folder)
         title:          _root.title
 
-        onAccepted: _root.acceptedForLoad(QGCFileDialogController.urlToLocalFile(folder))
+        onAccepted: _root.acceptedForLoad(QGCFileDialogController.urlToLocalFile(selectedFolder))
         onRejected: _root.rejected()
     }
 
@@ -301,11 +302,11 @@ Item {
                 }
 
                 Repeater {
-                    id:     fileRepeater
+                    id:     saveFileRepeater
                     model:  QGCFileDialogController.getFiles(folder, [ _rgExtensions ])
 
                     FileButton {
-                        id:             fileButton
+                        id:             saveFileButton
                         anchors.left:   parent.left
                         anchors.right:  parent.right
                         text:           modelData
@@ -317,22 +318,22 @@ Item {
 
                         onHamburgerClicked: {
                             highlight = true
-                            hamburgerMenu.fileToDelete = QGCFileDialogController.fullyQualifiedFilename(folder, modelData)
-                            hamburgerMenu.popup()
+                            saveHamburgerMenu.fileToDelete = QGCFileDialogController.fullyQualifiedFilename(folder, modelData)
+                            saveHamburgerMenu.popup()
                         }
 
                         QGCMenu {
-                            id: hamburgerMenu
+                            id: saveHamburgerMenu
 
                             property string fileToDelete
 
-                            onAboutToHide: fileButton.highlight = false
+                            onAboutToHide: saveFileButton.highlight = false
 
                             QGCMenuItem {
                                 text:           qsTr("Delete")
                                 onTriggered: {
-                                    QGCFileDialogController.deleteFile(hamburgerMenu.fileToDelete)
-                                    fileRepeater.model = QGCFileDialogController.getFiles(folder, [ _rgExtensions ])
+                                    QGCFileDialogController.deleteFile(saveHamburgerMenu.fileToDelete)
+                                    saveFileRepeater.model = QGCFileDialogController.getFiles(folder, [ _rgExtensions ])
                                 }
                             }
                         }

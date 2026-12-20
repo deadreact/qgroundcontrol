@@ -1,10 +1,8 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
 import QGroundControl.Controls
-import QGroundControl.FactControls
 
 ColumnLayout {
     property real _availableHeight:     availableHeight
@@ -66,7 +64,7 @@ ColumnLayout {
                 }
             }
         }
-        title: "Attitude"
+        title: qsTr("Attitude")
         tuningMode: Vehicle.ModeRateAndAttitude
         unit: "deg"
         axis: [ roll, pitch, yaw ]

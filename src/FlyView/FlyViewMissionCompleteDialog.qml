@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 import QGroundControl
@@ -96,7 +95,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth:   true
-                    color:              qgcPal.text
+                    color:              qgcPal.textPrimary
                     height:             1
                 }
 

@@ -3,100 +3,20 @@
 #include <limits>
 
 #include <QtCore/QApplicationStatic>
+#include <QtCore/QCoreApplication>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonParseError>
 #include <QtCore/QObject>
-#include <QtCore/QSet>
 #include <QtCore/QTranslator>
+#include <QtPositioning/QGeoCoordinate>
 
 #include "QGCCompression.h"
 #include "QGCLoggingCategory.h"
 
 QGC_LOGGING_CATEGORY(JsonParsingLog, "Utilities.Parsing.Json")
 
-namespace {
-
-QString jsonValueTypeToString(QJsonValue::Type type)
-{
-    struct TypeToString
-    {
-        QJsonValue::Type type;
-        const char* string;
-    };
-
-    static constexpr const TypeToString typeToStringMap[] = {
-        {QJsonValue::Null, "NULL"},           {QJsonValue::Bool, "Bool"},   {QJsonValue::Double, "Double"},
-        {QJsonValue::String, "String"},       {QJsonValue::Array, "Array"}, {QJsonValue::Object, "Object"},
-        {QJsonValue::Undefined, "Undefined"},
-    };
-
-    for (const TypeToString& entry : typeToStringMap) {
-        if (type == entry.type) {
-            return entry.string;
-        }
-    }
-
-    return QObject::tr("Unknown type: %1").arg(type);
-}
-
-}  // namespace
-
 namespace JsonParsing {
-
-bool validateRequiredKeys(const QJsonObject& jsonObject, const QStringList& keys, QString& errorString)
-{
-    QString missingKeys;
-
-    for (const QString& key : keys) {
-        if (!jsonObject.contains(key)) {
-            if (!missingKeys.isEmpty()) {
-                missingKeys += QStringLiteral(", ");
-            }
-            missingKeys += key;
-        }
-    }
-
-    if (!missingKeys.isEmpty()) {
-        errorString = QObject::tr("The following required keys are missing: %1").arg(missingKeys);
-        return false;
-    }
-
-    return true;
-}
-
-bool validateKeyTypes(const QJsonObject& jsonObject, const QStringList& keys, const QList<QJsonValue::Type>& types,
-                      QString& errorString)
-{
-    if (keys.count() != types.count()) {
-        errorString = QObject::tr("Mismatched key and type list sizes: keys=%1 types=%2")
-                          .arg(keys.count()).arg(types.count());
-        return false;
-    }
-
-    for (qsizetype i = 0; i < types.count(); i++) {
-        const QString& valueKey = keys[i];
-        if (jsonObject.contains(valueKey)) {
-            const QJsonValue& jsonValue = jsonObject[valueKey];
-            if (types[i] == QJsonValue::Undefined) {
-                // Undefined signals any type is acceptable (e.g. "default" whose type follows the fact type).
-                continue;
-            }
-            if ((jsonValue.type() == QJsonValue::Double) && (types[i] == QJsonValue::Null)) {
-                // Null type signals a possible NaN on a double value.
-                continue;
-            }
-            if (jsonValue.type() != types[i]) {
-                errorString = QObject::tr("Incorrect value type - key:type:expected %1:%2:%3")
-                                  .arg(valueKey, jsonValueTypeToString(jsonValue.type()),
-                                       jsonValueTypeToString(types[i]));
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
 
 bool isJsonFile(const QByteArray& bytes, QJsonDocument& jsonDoc, QString& errorString)
 {
@@ -140,49 +60,107 @@ double possibleNaNJsonValue(const QJsonValue& value)
     return value.toDouble();
 }
 
-bool validateKeys(const QJsonObject& jsonObject, const QList<KeyValidateInfo>& keyInfo, QString& errorString)
+bool loadGeoCoordinate(const QJsonValue& jsonValue, bool altitudeRequired, QGeoCoordinate& coordinate, QString& errorString)
 {
-    QStringList keyList;
-    QList<QJsonValue::Type> typeList;
-
-    for (const KeyValidateInfo& info : keyInfo) {
-        if (info.required) {
-            keyList.append(info.key);
-        }
-    }
-    if (!validateRequiredKeys(jsonObject, keyList, errorString)) {
+    // Keep the existing translation context for plan coordinate errors.
+    if (!jsonValue.isArray()) {
+        errorString = QCoreApplication::translate("GeoJsonHelper", "value for coordinate is not array");
         return false;
     }
 
-    keyList.clear();
-    for (const KeyValidateInfo& info : keyInfo) {
-        keyList.append(info.key);
-        typeList.append(info.type);
-    }
-
-    return validateKeyTypes(jsonObject, keyList, typeList, errorString);
-}
-
-bool validateKeysStrict(const QJsonObject& jsonObject, const QList<KeyValidateInfo>& keyInfo, QString& errorString)
-{
-    if (!validateKeys(jsonObject, keyInfo, errorString)) {
+    const QJsonArray coordinateArray = jsonValue.toArray();
+    const int requiredCount = altitudeRequired ? 3 : 2;
+    if (coordinateArray.count() != requiredCount) {
+        errorString = QCoreApplication::translate("GeoJsonHelper", "Coordinate array must contain %1 values").arg(requiredCount);
         return false;
     }
 
-    QSet<QString> expectedKeys;
-    expectedKeys.reserve(keyInfo.size());
-    for (const KeyValidateInfo &info : keyInfo) {
-        expectedKeys.insert(QLatin1String(info.key));
-    }
-
-    for (const QString &key : jsonObject.keys()) {
-        if (!expectedKeys.contains(key)) {
-            errorString = QObject::tr("Unknown key: %1").arg(key);
+    for (const QJsonValue& coordinateValue : coordinateArray) {
+        if ((coordinateValue.type() != QJsonValue::Double) && (coordinateValue.type() != QJsonValue::Null)) {
+            errorString =
+                QCoreApplication::translate("GeoJsonHelper", "Coordinate array may only contain double values, found: %1").arg(jsonValueTypeToString(coordinateValue.type()));
             return false;
         }
     }
 
+    coordinate = QGeoCoordinate(possibleNaNJsonValue(coordinateArray[0]), possibleNaNJsonValue(coordinateArray[1]));
+
+    if (altitudeRequired) {
+        coordinate.setAltitude(possibleNaNJsonValue(coordinateArray[2]));
+    }
+
     return true;
+}
+
+void saveGeoCoordinate(const QGeoCoordinate& coordinate, bool writeAltitude, QJsonValue& jsonValue)
+{
+    QJsonArray coordinateArray;
+    coordinateArray << coordinate.latitude() << coordinate.longitude();
+
+    if (writeAltitude) {
+        coordinateArray << coordinate.altitude();
+    }
+
+    jsonValue = QJsonValue(coordinateArray);
+}
+
+bool loadGeoCoordinateArray(const QJsonValue& jsonValue, bool altitudeRequired, QVariantList& rgVarPoints, QString& errorString)
+{
+    if (!jsonValue.isArray()) {
+        errorString = QCoreApplication::translate("GeoJsonHelper", "value for coordinate array is not array");
+        return false;
+    }
+
+    const QJsonArray rgJsonPoints = jsonValue.toArray();
+
+    rgVarPoints.clear();
+    for (const QJsonValue& point : rgJsonPoints) {
+        QGeoCoordinate coordinate;
+        if (!loadGeoCoordinate(point, altitudeRequired, coordinate, errorString)) {
+            return false;
+        }
+        rgVarPoints.append(QVariant::fromValue(coordinate));
+    }
+
+    return true;
+}
+
+bool loadGeoCoordinateArray(const QJsonValue& jsonValue, bool altitudeRequired, QList<QGeoCoordinate>& rgPoints, QString& errorString)
+{
+    QVariantList rgVarPoints;
+
+    if (!loadGeoCoordinateArray(jsonValue, altitudeRequired, rgVarPoints, errorString)) {
+        return false;
+    }
+
+    rgPoints.clear();
+    for (const QVariant& point : rgVarPoints) {
+        rgPoints.append(point.value<QGeoCoordinate>());
+    }
+
+    return true;
+}
+
+void saveGeoCoordinateArray(const QVariantList& rgVarPoints, bool writeAltitude, QJsonValue& jsonValue)
+{
+    QJsonArray rgJsonPoints;
+    for (const QVariant& point : rgVarPoints) {
+        QJsonValue jsonPoint;
+        saveGeoCoordinate(point.value<QGeoCoordinate>(), writeAltitude, jsonPoint);
+        rgJsonPoints.append(jsonPoint);
+    }
+
+    jsonValue = rgJsonPoints;
+}
+
+void saveGeoCoordinateArray(const QList<QGeoCoordinate>& rgPoints, bool writeAltitude, QJsonValue& jsonValue)
+{
+    QVariantList rgVarPoints;
+    for (const QGeoCoordinate& coord : rgPoints) {
+        rgVarPoints.append(QVariant::fromValue(coord));
+    }
+
+    saveGeoCoordinateArray(rgVarPoints, writeAltitude, jsonValue);
 }
 
 }  // namespace JsonParsing
@@ -193,16 +171,16 @@ bool validateKeysStrict(const QJsonObject& jsonObject, const QList<KeyValidateIn
 
 namespace {
 
-constexpr const char *_translateKeysKey = "translateKeys";
-constexpr const char *_arrayIDKeysKey = "_arrayIDKeys";
-constexpr const char *_jsonGroundStationKey = "groundStation";
-constexpr const char *_jsonGroundStationValue = "QGroundControl";
+constexpr const char* _translateKeysKey = "translateKeys";
+constexpr const char* _arrayIDKeysKey = "_arrayIDKeys";
+constexpr const char* _jsonGroundStationKey = "groundStation";
+constexpr const char* _jsonGroundStationValue = "QGroundControl";
 
 Q_APPLICATION_STATIC(QTranslator, s_jsonTranslator);
 
-QJsonObject translateObject(QJsonObject &jsonObject, const QString &translateContext, const QStringList &translateKeys);
+QJsonObject translateObject(QJsonObject& jsonObject, const QString& translateContext, const QStringList& translateKeys);
 
-QJsonArray translateArray(QJsonArray &jsonArray, const QString &translateContext, const QStringList &translateKeys)
+QJsonArray translateArray(QJsonArray& jsonArray, const QString& translateContext, const QStringList& translateKeys)
 {
     for (qsizetype i = 0; i < jsonArray.count(); i++) {
         QJsonObject childJsonObject = jsonArray[i].toObject();
@@ -211,9 +189,9 @@ QJsonArray translateArray(QJsonArray &jsonArray, const QString &translateContext
     return jsonArray;
 }
 
-QJsonObject translateObject(QJsonObject &jsonObject, const QString &translateContext, const QStringList &translateKeys)
+QJsonObject translateObject(QJsonObject& jsonObject, const QString& translateContext, const QStringList& translateKeys)
 {
-    for (const QString &key : jsonObject.keys()) {
+    for (const QString& key : jsonObject.keys()) {
         if (jsonObject[key].isString()) {
             QString locString = jsonObject[key].toString();
             if (!translateKeys.contains(key)) {
@@ -231,10 +209,8 @@ QJsonObject translateObject(QJsonObject &jsonObject, const QString &translateCon
                 }
             }
 
-            const QString xlatString = JsonParsing::translator()->translate(
-                translateContext.toUtf8().constData(),
-                locString.toUtf8().constData(),
-                disambiguation.toUtf8().constData());
+            const QString xlatString =
+                JsonParsing::translator()->translate(translateContext.toUtf8().constData(), locString.toUtf8().constData(), disambiguation.toUtf8().constData());
             if (!xlatString.isNull()) {
                 jsonObject[key] = xlatString;
             }
@@ -252,9 +228,7 @@ QJsonObject translateObject(QJsonObject &jsonObject, const QString &translateCon
 /// Resolves the translate-keys list for `jsonObject`. If the JSON omits `translateKeys`
 /// and the caller supplied non-empty defaults, those defaults are written in.
 /// Same logic for `_arrayIDKeys` and `defaultArrayIDKeys`.
-QStringList resolveTranslateKeys(QJsonObject &jsonObject,
-                                 const QStringList &defaultTranslateKeys,
-                                 const QStringList &defaultArrayIDKeys)
+QStringList resolveTranslateKeys(QJsonObject& jsonObject, const QStringList& defaultTranslateKeys, const QStringList& defaultArrayIDKeys)
 {
     QString translateKeys;
     if (jsonObject.contains(_translateKeysKey)) {
@@ -278,21 +252,20 @@ QStringList resolveTranslateKeys(QJsonObject &jsonObject,
 
 namespace JsonParsing {
 
-QTranslator *translator()
+QTranslator* translator()
 {
     return s_jsonTranslator();
 }
 
-void saveQGCJsonFileHeader(QJsonObject &jsonObject, const QString &fileType, int version)
+void saveQGCJsonFileHeader(QJsonObject& jsonObject, const QString& fileType, int version)
 {
     jsonObject[_jsonGroundStationKey] = _jsonGroundStationValue;
     jsonObject[jsonFileTypeKey] = fileType;
     jsonObject[jsonVersionKey] = version;
 }
 
-bool validateInternalQGCJsonFile(const QJsonObject &jsonObject, const QString &expectedFileType,
-                                 int minSupportedVersion, int maxSupportedVersion, int &version,
-                                 QString &errorString)
+bool validateInternalQGCJsonFile(const QJsonObject& jsonObject, const QString& expectedFileType, int minSupportedVersion, int maxSupportedVersion, int& version,
+                                 QString& errorString)
 {
     static const QList<KeyValidateInfo> requiredKeys = {
         {jsonFileTypeKey, QJsonValue::String, true},
@@ -316,18 +289,15 @@ bool validateInternalQGCJsonFile(const QJsonObject &jsonObject, const QString &e
     }
 
     if (version > maxSupportedVersion) {
-        errorString = QObject::tr("File version %1 is newer than current supported version %2")
-                          .arg(version)
-                          .arg(maxSupportedVersion);
+        errorString = QObject::tr("File version %1 is newer than current supported version %2").arg(version).arg(maxSupportedVersion);
         return false;
     }
 
     return true;
 }
 
-bool validateExternalQGCJsonFile(const QJsonObject &jsonObject, const QString &expectedFileType,
-                                 int minSupportedVersion, int maxSupportedVersion, int &version,
-                                 QString &errorString)
+bool validateExternalQGCJsonFile(const QJsonObject& jsonObject, const QString& expectedFileType, int minSupportedVersion, int maxSupportedVersion, int& version,
+                                 QString& errorString)
 {
     static const QList<KeyValidateInfo> requiredKeys = {
         {_jsonGroundStationKey, QJsonValue::String, true},
@@ -337,15 +307,11 @@ bool validateExternalQGCJsonFile(const QJsonObject &jsonObject, const QString &e
         return false;
     }
 
-    return validateInternalQGCJsonFile(jsonObject, expectedFileType, minSupportedVersion, maxSupportedVersion, version,
-                                       errorString);
+    return validateInternalQGCJsonFile(jsonObject, expectedFileType, minSupportedVersion, maxSupportedVersion, version, errorString);
 }
 
-QJsonObject openInternalQGCJsonFile(const QString &jsonFilename, const QString &expectedFileType,
-                                    int minSupportedVersion, int maxSupportedVersion, int &version,
-                                    QString &errorString,
-                                    const QStringList &defaultTranslateKeys,
-                                    const QStringList &defaultArrayIDKeys)
+QJsonObject openInternalQGCJsonFile(const QString& jsonFilename, const QString& expectedFileType, int minSupportedVersion, int maxSupportedVersion, int& version,
+                                    QString& errorString, const QStringList& defaultTranslateKeys, const QStringList& defaultArrayIDKeys)
 {
     QJsonDocument doc;
     if (!isJsonFile(jsonFilename, doc, errorString)) {
@@ -359,8 +325,7 @@ QJsonObject openInternalQGCJsonFile(const QString &jsonFilename, const QString &
     }
 
     QJsonObject jsonObject = doc.object();
-    const bool success = validateInternalQGCJsonFile(jsonObject, expectedFileType, minSupportedVersion,
-                                                     maxSupportedVersion, version, errorString);
+    const bool success = validateInternalQGCJsonFile(jsonObject, expectedFileType, minSupportedVersion, maxSupportedVersion, version, errorString);
     if (!success) {
         errorString = QObject::tr("Json file: '%1'. %2").arg(jsonFilename, errorString);
         return {};

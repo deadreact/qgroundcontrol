@@ -1,9 +1,6 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import QtQuick.Window
-import QtGraphs
 
 import QGroundControl
 import QGroundControl.Controls
@@ -160,7 +157,7 @@ AnalyzePage {
                             Layout.minimumWidth: ScreenTools.defaultFontPixelWidth * 20
                         }
                         QGCLabel {
-                            color: qgcPal.buttonHighlight
+                            color: qgcPal.accent
                             text: curMessage ? curMessage.name + ' (' + curMessage.id + ')' : ""
                         }
 
@@ -244,7 +241,7 @@ AnalyzePage {
                             Layout.columnSpan:  5
                             Layout.fillWidth:   true
                             height:             1
-                            color:              qgcPal.text
+                            color:              qgcPal.textPrimary
                         }
                         //---------------------------------------------------------
 

@@ -1,11 +1,11 @@
 qt_add_library(ToolbarModule STATIC)
 
-qt_add_qml_module(ToolbarModule
+qt_add_qml_module(
+    ToolbarModule
     URI QGroundControl.Toolbar
     VERSION 1.0
     RESOURCE_PREFIX /qml
     QML_FILES
-        ArmedIndicator.qml
         BatteryIndicator.qml
         EscIndicator.qml
         EscIndicatorPage.qml
@@ -17,8 +17,8 @@ qt_add_qml_module(ToolbarModule
         GimbalIndicator.qml
         GPSIndicator.qml
         GPSIndicatorPage.qml
-        GPSResilienceIndicator.qml
         JoystickIndicator.qml
+        MainStatusChecklistHost.qml
         MainStatusIndicator.qml
         MainStatusIndicatorOfflinePage.qml
         ModeIndicator.qml
@@ -28,26 +28,28 @@ qt_add_qml_module(ToolbarModule
         RCRSSIIndicator.qml
         RemoteIDIndicator.qml
         RemoteIDIndicatorPage.qml
-        RTKGPSIndicator.qml
         SelectViewDropdown.qml
+        SeverityPill.qml
         SignalStrength.qml
+        StatusPill.qml
         TelemetryRSSIIndicator.qml
-        VehicleGPSIndicator.qml
         VehicleMessageList.qml
+        VideoStreamIndicator.qml
     NO_PLUGIN
 )
 
-qt_add_resources(${CMAKE_PROJECT_NAME} toolbar_resources
+qt_add_resources(
+    ${CMAKE_PROJECT_NAME} toolbar_resources
     PREFIX "/res"
     BASE "${CMAKE_SOURCE_DIR}/resources"
     FILES
         "${CMAKE_SOURCE_DIR}/resources/FlyingPaperPlane.svg"
         "${CMAKE_SOURCE_DIR}/resources/GearWithPaperPlane.svg"
         "${CMAKE_SOURCE_DIR}/resources/OpenDoor.svg"
-        "${CMAKE_SOURCE_DIR}/resources/VehicleMessages.png"
 )
 
-qt_add_resources(${CMAKE_PROJECT_NAME} toolbar_qmlimages
+qt_add_resources(
+    ${CMAKE_PROJECT_NAME} toolbar_qmlimages
     PREFIX "/qmlimages"
     BASE "${CMAKE_SOURCE_DIR}/src/Toolbar/Images"
     FILES
@@ -66,9 +68,6 @@ qt_add_resources(${CMAKE_PROJECT_NAME} toolbar_qmlimages
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Disconnect.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/EscIndicator.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Gears.svg"
-        "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Gps.svg"
-        "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/GpsAuthentication.svg"
-        "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/GpsInterference.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Hamburger.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/HamburgerThin.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Joystick.png"
@@ -85,7 +84,6 @@ qt_add_resources(${CMAKE_PROJECT_NAME} toolbar_qmlimages
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/RidIconMan.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/RidIconText.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/roi.svg"
-        "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/RTK.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Signal0.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Signal100.svg"
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Signal20.svg"
@@ -97,7 +95,8 @@ qt_add_resources(${CMAKE_PROJECT_NAME} toolbar_qmlimages
         "${CMAKE_SOURCE_DIR}/src/Toolbar/Images/Yield.svg"
 )
 
-qt_add_resources(${CMAKE_PROJECT_NAME} toolbar_gcscontrol_resources
+qt_add_resources(
+    ${CMAKE_PROJECT_NAME} toolbar_gcscontrol_resources
     PREFIX "/gcscontrolIndicator"
     BASE "${CMAKE_SOURCE_DIR}/resources/gcscontrolIndicator"
     FILES

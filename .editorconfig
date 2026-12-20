@@ -11,20 +11,22 @@ trim_trailing_whitespace = true
 end_of_line = lf
 
 # C++ source files
-[*.{cc,h,cpp,hpp,cxx}]
+[*.{cc,h,cpp,hpp,cxx,mm}]
 indent_style = space
 indent_size = 4
-max_line_length = 120
+max_line_length = 180
 
 # CMake files
 [{CMakeLists.txt,*.cmake}]
 indent_style = space
 indent_size = 4
+max_line_length = 180
 
 # QML and JavaScript
 [*.{qml,js}]
 indent_style = space
 indent_size = 4
+max_line_length = 180
 
 # JSON files
 [*.json]
@@ -40,7 +42,8 @@ indent_size = 2
 [*.md]
 indent_style = space
 indent_size = 2
-trim_trailing_whitespace = false  # Preserve trailing spaces for line breaks
+# Preserve trailing spaces for line breaks.
+trim_trailing_whitespace = false
 
 # XML files (including Qt resource files)
 [*.{xml,qrc,ui}]
@@ -52,6 +55,10 @@ indent_size = 2
 indent_style = space
 indent_size = 2
 end_of_line = lf
+
+# Windows scripts (.gitattributes checks them out with CRLF)
+[*.{bat,cmd,ps1}]
+end_of_line = crlf
 
 # Python scripts
 [*.py]

@@ -1,11 +1,11 @@
 #pragma once
 
+#include <memory>
+
+#include "MultiSignalSpy.h"
 #include "QGCMAVLinkTypes.h"
 #include "QGroundControlQmlGlobal.h"
-#include "MultiSignalSpy.h"
 #include "VisualMissionItemTest.h"
-
-#include <memory>
 
 class SimpleMissionItem;
 
@@ -23,12 +23,17 @@ private slots:
     void _testSignals();
     void _testEditorFacts();
     void _testDefaultValues();
+    void _testCommandChangeCoordinateCarryOver_data();
+    void _testCommandChangeCoordinateCarryOver();
     void _testCameraSectionDirty();
     void _testSpeedSectionDirty();
     void _testCameraSection();
     void _testSpeedSection();
     void _testAltitudePropogation();
     void _testCalcAboveTerrainSaveLoad();
+    void _testTerrainDependentLoadQueriesTerrain_data();
+    void _testTerrainDependentLoadQueriesTerrain();
+    void _testFlyViewTerrainQuery();
 
 private:
     void _testEditorFactsWorker(QGCMAVLinkTypes::VehicleClass_t vehicleClass, QGCMAVLinkTypes::VehicleClass_t vtolMode);

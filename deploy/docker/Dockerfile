@@ -1,22 +1,26 @@
 # syntax=docker/dockerfile:1
 # Single source for the QGC builder images. Pick a variant with --target:
-#   docker build -f deploy/docker/Dockerfile --target linux       .   # x86_64 AppImage
+#   docker build -f deploy/docker/Dockerfile --target linux       .   # native x86_64/arm64 AppImage
 #   docker build -f deploy/docker/Dockerfile --target linux-cross .   # aarch64 cross
 #   docker build -f deploy/docker/Dockerfile --target android     .   # Android APK
-# run-docker.sh / plan_docker_builds.py drive --target + build-args; non-Ubuntu
+# run_docker.py / plan_docker_builds.py drive --target + build-args; non-Ubuntu
 # Linux variants reuse the `linux` target with base/bootstrap/backend overridden.
 
 # ---------- base: shared bootstrap for every variant ----------
 # Digest-pinned for reproducibility (re-resolve via `docker buildx imagetools
 # inspect` when bumping); BASE_REF/SETUP_BASE overridden for non-Ubuntu distros.
-ARG BASE_REF=ubuntu:24.04@sha256:786a8b558f7be160c6c8c4a54f9a57274f3b4fb1491cf65146521ae77ff1dc54
+# Official images come from their ECR Public mirror (same digests as Docker Hub),
+# so anonymous pulls are not held to Docker Hub's anonymous pull limit.
+ARG BASE_REF=public.ecr.aws/docker/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+ARG TARGETARCH
 FROM ${BASE_REF} AS base
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8
 ENV PATH="/opt/qgc-venv/bin:${PATH}"
+ENV QGC_PYTHON_ENV=/opt/qgc-venv QGC_TOOLS_PROJECT=/opt/qgc-tools
 
-# Shared shell helpers (retry, setup-base*, setup-venv, build-type validation).
+# Minimal shell bootstraps for system packages needed before Python is available.
 COPY deploy/docker/lib/ /usr/local/lib/qgc/
 
 # SETUP_BASE picks the bootstrap (apt/dnf/pacman); APT_EXTRA adds variant
@@ -39,20 +43,33 @@ RUN if [ -n "${CC_PIN}" ]; then \
             > /etc/profile.d/qgc-toolchain.sh; \
     fi
 
-# Build-time Python deps for CMake generators + aqt. PIP_CMAKE pulls a modern
-# cmake into the venv when the distro's apt cmake is too old (22.04: 3.22 < 3.25).
-ARG PIP_CMAKE=""
-COPY --from=ghcr.io/astral-sh/uv:0.11.12 /uv /usr/local/bin/uv
-COPY tools/pyproject.toml tools/uv.lock /tmp/qgc-tools/
-RUN PIP_CMAKE="${PIP_CMAKE}" sh /usr/local/lib/qgc/setup-venv.sh && \
-    rm -rf /tmp/qgc-tools /usr/local/bin/uv
+# Locked Python environment for generators, Qt installation, and build tools. uv installs the
+# Python named in .python-version, the same on every variant, under /opt: its default directory is
+# in root's home, which the entrypoint's non-root user cannot read.
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
+ENV UV_PYTHON_INSTALL_DIR=/opt/qgc-python
+COPY tools/.python-version /opt/qgc-tools/
+RUN uv python install --no-bin --project /opt/qgc-tools
+COPY tools/pyproject.toml tools/uv.lock /opt/qgc-tools/
+RUN UV_PROJECT_ENVIRONMENT=/opt/qgc-venv uv sync \
+        --project /opt/qgc-tools --managed-python \
+        --group scripts --group qt --group build \
+        --no-default-groups --no-install-project --frozen && \
+    /opt/qgc-venv/bin/python -c "import jinja2, defusedxml, lxml, fastcrc" && \
+    /opt/qgc-venv/bin/aqt --help >/dev/null
+# Debian's /etc/profile resets PATH for non-root login shells, such as the entrypoint's; keep the locked tools first.
+RUN echo 'export PATH=/opt/qgc-venv/bin:$PATH' > /etc/profile.d/qgc-venv.sh
 
-# Version config only (read_config + _bootstrap import need a dir named "tools").
-# Copied before the slow Qt layer so editing package lists doesn't bust Qt cache.
-COPY .github/build-config.json /tmp/tools/setup/
-COPY tools/setup/read_config.py /tmp/tools/setup/
+# Version config and the Qt installer (read_config + install_qt import _bootstrap, common, qgc_tools and
+# setup.qt_installer from /tmp/tools; it extracts with the venv's CMake).
+# Copied before the slow Qt layer so editing package lists doesn't bust Qt cache. /tmp/.github mirrors
+# the repository layout, so the tools find build-config.json by their usual parent-directory search.
+COPY .github/build-config.json /tmp/.github/
+COPY tools/setup/read_config.py tools/setup/install_qt.py /tmp/tools/setup/
+COPY tools/setup/qt_installer/ /tmp/tools/setup/qt_installer/
 COPY tools/_bootstrap.py /tmp/tools/
 COPY tools/common/ /tmp/tools/common/
+COPY tools/qgc_tools/ /tmp/tools/qgc_tools/
 
 # --system so it applies to the mapped runtime UID (containers run --user).
 RUN git config --system --add safe.directory /project/source && \
@@ -62,84 +79,131 @@ WORKDIR /project/build
 # Login shell so /etc/profile.d/*.sh (Qt paths, toolchain pins) are sourced.
 SHELL ["/bin/bash", "-lc"]
 
-# ---------- linux: native x86_64 AppImage build ----------
+# ---------- linux: native x86_64 or arm64 desktop build ----------
 # DEP_PLATFORM selects the install_dependencies backend (debian = apt/Ubuntu &
 # Debian; fedora = dnf; arch = pacman). Non-Ubuntu distros set it via build args.
 FROM base AS linux
 ARG DEP_PLATFORM=debian
 # Persist for entrypoint.sh: Fedora/Arch builds skip the appimagelint compat check.
 ENV QGC_DEP_PLATFORM=${DEP_PLATFORM}
-RUN sh /usr/local/lib/qgc/install-qt.sh linux desktop linux_gcc_64 && \
+# aqt serves arm64 desktop Qt under host linux_arm64, not linux.
+RUN case "$(uname -m)" in \
+        x86_64) qt_host=linux; qt_arch=linux_gcc_64; qt_dir=gcc_64 ;; \
+        aarch64) qt_host=linux_arm64; qt_arch=linux_gcc_arm64; qt_dir=gcc_arm64 ;; \
+        *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;; \
+    esac && \
+    python3 /tmp/tools/setup/install_qt.py install --from-config --host "${qt_host}" --target desktop --arch "${qt_arch}" --outdir /opt/Qt && \
     QT_VERSION=$(python3 /tmp/tools/setup/read_config.py --get qt.version) && \
-    { echo "export QT_ROOT_DIR=/opt/Qt/${QT_VERSION}/gcc_64"; \
+    { echo "export QT_ROOT_DIR=/opt/Qt/${QT_VERSION}/${qt_dir}"; \
       echo 'export PATH=$QT_ROOT_DIR/bin:$PATH'; } > /etc/profile.d/qt.sh
 COPY tools/setup/install_dependencies/ /tmp/tools/setup/install_dependencies/
 RUN python3 /tmp/tools/setup/install_dependencies --platform "${DEP_PLATFORM}" && \
-    rm -rf /var/lib/apt/lists/* /var/cache/dnf /var/cache/pacman/pkg /tmp/tools
-COPY deploy/docker/entrypoint.sh /entrypoint.sh
+    rm -rf /var/lib/apt/lists/* /var/cache/dnf /var/cache/pacman/pkg /tmp/tools /tmp/.github
+COPY deploy/docker/entrypoint.sh deploy/docker/entrypoint.py /
 ENTRYPOINT ["/bin/bash", "-l", "/entrypoint.sh"]
 CMD ["Release"]
+
+# ---------- devcontainer: interactive, non-root development ----------
+# Google publishes the Android NDK for x86_64 Linux hosts only, so only the amd64 image carries the
+# JDK, the SDK and NDK, and a Qt kit per Android ABI; qgc-android selects one per command.
+FROM linux AS devcontainer-android-amd64
+COPY .github/build-config.json /tmp/.github/
+COPY tools/_bootstrap.py /tmp/tools/
+COPY tools/common/ /tmp/tools/common/
+COPY tools/qgc_tools/ /tmp/tools/qgc_tools/
+COPY tools/setup/read_config.py tools/setup/install_qt.py /tmp/tools/setup/
+COPY tools/setup/qt_installer/ /tmp/tools/setup/qt_installer/
+COPY tools/setup/install_dependencies/ /tmp/tools/setup/install_dependencies/
+COPY deploy/docker/install_android_sdk.sh /tmp/deploy/docker/
+RUN python3 /tmp/tools/setup/install_dependencies --platform debian --category android && \
+    bash /tmp/deploy/docker/install_android_sdk.sh /etc/profile.d/qgc-android.sh && \
+    for kit in android_arm64_v8a android_armv7 android_x86_64; do \
+        python3 /tmp/tools/setup/install_qt.py install --from-config --host all_os --target android --arch "${kit}" --outdir /opt/Qt || exit 1; \
+    done && \
+    rm -rf /var/lib/apt/lists/* /tmp/tools /tmp/.github /tmp/deploy
+
+FROM linux AS devcontainer-android-arm64
+
+# BuildKit sets TARGETARCH, and builds only the Android stage this platform uses.
+# hadolint ignore=DL3006
+FROM devcontainer-android-${TARGETARCH} AS devcontainer
+# Code Analysis's pinned LLVM, clang-tidy and Clazy, so tools/analyze.py matches CI, and CI's
+# pinned ccache ahead of the distribution's.
+COPY .github/build-config.json /tmp/.github/
+COPY tools/_bootstrap.py /tmp/tools/
+COPY tools/common/ /tmp/tools/common/
+COPY tools/qgc_tools/ /tmp/tools/qgc_tools/
+COPY tools/setup/build_clazy.py tools/setup/install_analysis_tools.py /tmp/tools/setup/
+RUN python3 /tmp/tools/setup/install_analysis_tools.py --prefix /opt/qgc-analysis && \
+    ln -s /opt/qgc-analysis/env.sh /etc/profile.d/qgc-analysis.sh && \
+    rm -rf /var/lib/apt/lists/*
+COPY tools/setup/install_ccache.py /tmp/tools/setup/
+RUN python3 /tmp/tools/setup/install_ccache.py --prefix /usr/local && \
+    rm -rf /tmp/tools /tmp/.github
+ENV PATH="/opt/qgc-analysis/clang-tidy/clang_tidy/data/bin:/opt/qgc-analysis/clazy/bin:/opt/qgc-analysis/llvm/bin:${PATH}"
+COPY --chmod=755 deploy/docker/qgc-android.sh /usr/local/bin/qgc-android
+ARG DEV_USER=vscode
+ARG USER_UID=1000
+ARG USER_GID=1000
+SHELL ["/bin/bash", "-o", "pipefail", "-lc"]
+# Ubuntu 24.04 already owns UID 1000; reuse that account instead of deleting it.
+RUN if getent passwd "${USER_UID}" >/dev/null; then \
+        existing_user=$(getent passwd "${USER_UID}" | cut -d: -f1); \
+        usermod --login "${DEV_USER}" --home "/home/${DEV_USER}" --move-home "${existing_user}"; \
+    else \
+        getent group "${USER_GID}" >/dev/null || groupadd --gid "${USER_GID}" "${DEV_USER}"; \
+        useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home --shell /bin/bash "${DEV_USER}"; \
+    fi
+ENV SHELL=/bin/bash
+WORKDIR /workspaces/qgroundcontrol
+USER ${DEV_USER}
+ENTRYPOINT []
+# A login shell reads /etc/profile.d, where Qt's environment is set up.
+CMD ["/bin/bash", "-l"]
 
 # ---------- linux-cross: aarch64 cross-compile (host tools + :arm64 sysroot) ----------
 # Why this exists (CI already builds arm64 natively on ubuntu-24.04-arm):
 #   - Local developer cross-builds without a target board / QEMU.
 #   - Reproducible builds against a specific glibc/Qt without an arm64 runner.
 FROM base AS linux-cross
-LABEL org.opencontainers.image.documentation="deploy/docker/run-docker.sh (variant: aarch64)"
+LABEL org.opencontainers.image.documentation="deploy/docker/run_docker.py (variant: aarch64)"
 # Host build tools (core category covers cmake/ninja/build-essential/git/rsync/...).
 # Target libs come from the sysroot below, not install_dependencies.
 COPY tools/setup/install_dependencies/ /tmp/tools/setup/install_dependencies/
 RUN python3 /tmp/tools/setup/install_dependencies --platform debian --category core && \
     rm -rf /var/lib/apt/lists/*
-# install-sysroot-aarch64.sh does dpkg --add-architecture arm64, arch-pins the
+# install_sysroot_aarch64.py does dpkg --add-architecture arm64, arch-pins the
 # amd64 sources, and adds ports.ubuntu.com for arm64.
-COPY deploy/docker/install-sysroot-aarch64.sh /tmp/install-sysroot-aarch64.sh
-RUN SYSROOT=/opt/sysroot bash /tmp/install-sysroot-aarch64.sh && \
-    rm -f /tmp/install-sysroot-aarch64.sh && \
+COPY deploy/docker/install_sysroot_aarch64.py /tmp/deploy/docker/install_sysroot_aarch64.py
+RUN SYSROOT=/opt/sysroot python3 /tmp/deploy/docker/install_sysroot_aarch64.py && \
+    rm -rf /tmp/deploy && \
     rm -rf /var/lib/apt/lists/*
 ENV SYSROOT=/opt/sysroot
 # Qt host (linux/linux_gcc_64) + target (linux_arm64/linux_gcc_arm64). aqt serves
 # arm64 desktop under host_os=linux_arm64, not linux; versions from build-config.json.
-RUN sh /usr/local/lib/qgc/install-qt.sh linux desktop linux_gcc_64 && \
-    sh /usr/local/lib/qgc/install-qt.sh linux_arm64 desktop linux_gcc_arm64 && \
+RUN python3 /tmp/tools/setup/install_qt.py install --from-config --host linux --target desktop --arch linux_gcc_64 --outdir /opt/Qt && \
+    python3 /tmp/tools/setup/install_qt.py install --from-config --host linux_arm64 --target desktop --arch linux_gcc_arm64 --outdir /opt/Qt && \
     QT_VERSION=$(python3 /tmp/tools/setup/read_config.py --get qt.version) && \
     { echo "export QT_HOST_PATH=/opt/Qt/${QT_VERSION}/gcc_64"; \
       echo "export QT_ROOT_DIR=/opt/Qt/${QT_VERSION}/gcc_arm64"; \
       echo 'export PATH=$QT_HOST_PATH/bin:$PATH'; } > /etc/profile.d/qt-cross.sh && \
-    rm -rf /tmp/tools
-COPY deploy/docker/entrypoint.sh /entrypoint.sh
+    rm -rf /tmp/tools /tmp/.github
+COPY deploy/docker/entrypoint.sh deploy/docker/entrypoint.py /
 ENTRYPOINT ["/bin/bash", "-l", "/entrypoint.sh"]
 CMD ["Release"]
 
 # ---------- android: Android APK build (SDK/NDK + Qt android target) ----------
 FROM base AS android
 COPY tools/setup/install_dependencies/ /tmp/tools/setup/install_dependencies/
-RUN python3 /tmp/tools/setup/install_dependencies --platform debian && \
+# Core build tools plus the build-config JDK; Qt's host tools need no desktop libraries.
+RUN python3 /tmp/tools/setup/install_dependencies --platform debian --category android && \
     python3 /tmp/tools/setup/read_config.py --export bash > /etc/profile.d/qgc.sh && \
-    . /etc/profile.d/qgc.sh && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends openjdk-${ANDROID_JAVA_VERSION}-jdk && \
     rm -rf /var/lib/apt/lists/*
 
 ENV ANDROID_SDK_ROOT=/opt/android-sdk
 ENV ANDROID_HOME=$ANDROID_SDK_ROOT
-RUN . /etc/profile.d/qgc.sh && \
-    mkdir -p $ANDROID_SDK_ROOT/cmdline-tools/latest && \
-    wget "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip" -O /opt/cmdline-tools.zip && \
-    # Pinned to android_cmdline_tools 14742923 (.github/build-config.json); update both together.
-    echo "04453066b540409d975c676d781da1477479dde3761310f1a7eb92a1dfb15af7  /opt/cmdline-tools.zip" | sha256sum -c - && \
-    unzip /opt/cmdline-tools.zip -d $ANDROID_SDK_ROOT/cmdline-tools && \
-    mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools/* $ANDROID_SDK_ROOT/cmdline-tools/latest/ && \
-    rm -rf $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools && \
-    rm /opt/cmdline-tools.zip && \
-    yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_ROOT --licenses && \
-    $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_ROOT \
-        "platform-tools" \
-        "platforms;android-${ANDROID_PLATFORM}" \
-        "build-tools;${ANDROID_BUILD_TOOLS}" \
-        "ndk;${ANDROID_NDK_FULL_VERSION}" && \
-    echo "export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK_FULL_VERSION}" >> /etc/profile.d/qgc.sh && \
-    echo "export ANDROID_BUILD_TOOLS_DIR=$ANDROID_SDK_ROOT/build-tools/${ANDROID_BUILD_TOOLS}" >> /etc/profile.d/qgc.sh
+COPY deploy/docker/install_android_sdk.sh /tmp/deploy/docker/
+RUN bash /tmp/deploy/docker/install_android_sdk.sh /etc/profile.d/qgc.sh
 
 ENV QT_PATH="/opt/Qt"
 ENV QT_HOST="linux"
@@ -148,19 +212,15 @@ ENV QT_HOST_DIR="gcc_64"
 ENV QT_TARGET="android"
 ENV QT_TARGET_ARCH_ARM64="android_arm64_v8a"
 # aqtinstall: --arch=linux_gcc_64 but creates gcc_64/ dir.
-RUN sh /usr/local/lib/qgc/install-qt.sh "$QT_HOST" desktop "$QT_HOST_ARCH" && \
-    sh /usr/local/lib/qgc/install-qt.sh all_os "$QT_TARGET" "$QT_TARGET_ARCH_ARM64" --autodesktop && \
+RUN python3 /tmp/tools/setup/install_qt.py install --from-config --host "$QT_HOST" --target desktop --arch "$QT_HOST_ARCH" --outdir /opt/Qt && \
+    python3 /tmp/tools/setup/install_qt.py install --from-config --host all_os --target "$QT_TARGET" --arch "$QT_TARGET_ARCH_ARM64" --outdir /opt/Qt --autodesktop && \
     . /etc/profile.d/qgc.sh && \
     echo "export QT_ROOT_DIR_ARM64=$QT_PATH/$QT_VERSION/$QT_TARGET_ARCH_ARM64" >> /etc/profile.d/qgc.sh && \
     echo "export QT_HOST_PATH=$QT_PATH/$QT_VERSION/$QT_HOST_DIR" >> /etc/profile.d/qgc.sh
 
-RUN . /etc/profile.d/qgc.sh && \
-    JAVA_BIN="$(readlink -f "$(command -v javac)")" && \
-    JAVA_HOME="$(dirname "$(dirname "${JAVA_BIN}")")" && \
-    echo "export JAVA_HOME=${JAVA_HOME}" >> /etc/profile.d/qgc.sh
 RUN echo 'export PATH=$JAVA_HOME/bin:/usr/lib/ccache:$QT_HOST_PATH/bin:$QT_ROOT_DIR_ARM64/bin:$PATH:$ANDROID_SDK_ROOT/tools:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_BUILD_TOOLS_DIR:$ANDROID_NDK_ROOT' >> /etc/profile.d/qgc.sh
 
-RUN rm -rf /tmp/tools
-COPY deploy/docker/entrypoint.sh /entrypoint.sh
+RUN rm -rf /tmp/tools /tmp/.github /tmp/deploy
+COPY deploy/docker/entrypoint.sh deploy/docker/entrypoint.py /
 ENTRYPOINT ["/bin/bash", "-l", "/entrypoint.sh"]
 CMD ["Release"]

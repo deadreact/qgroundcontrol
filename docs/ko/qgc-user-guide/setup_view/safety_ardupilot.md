@@ -7,7 +7,7 @@ The _Safety Setup_ page allows you to configure (vehicle specific) failsafe sett
 :::
 
 :::tip
-_QGroundControl_은 ArduPilot에서 폴리곤 펜스 또는 랠리 포인트를 지원하지 않습니다.
+_QGroundContro&#x6C;_&#xC740; ArduPilot에서 폴리곤 펜스 또는 랠리 포인트를 지원하지 않습니다.
 :::
 
 ## 콥터
@@ -32,10 +32,10 @@ _QGroundControl_은 ArduPilot에서 폴리곤 펜스 또는 랠리 포인트를 
 
 - **Low action**([BATT_FS_LOW_ACT](http://ardupilot.org/copter/docs/parameters.html#batt-fs-low-act-low-battery-failsafe-action)) - 없음, Land, RTL, SmartRTL, SmartRTL 또는 Land, Terminate 중 하나를 선택합니다.
 - **Critical action**([BATT_FS_CRT_ACT](http://ardupilot.org/copter/docs/parameters.html#batt-fs-crt-act-critical-battery-failsafe-action)) - 없음, Land, RTL, SmartRTL, SmartRTL 또는 Land, Terminate 중 하나를 선택합니다.
-- **Low voltage threshold**([BATT_LOW_VOLT](http://ardupilot.org/copter/docs/parameters.html#batt-low-volt-low-battery-voltage)) - _낮은 동작_을 트리거하는 배터리 전압입니다.
-- **Critical voltage threshold<**([BATT_CRT_VOLT](http://ardupilot.org/copter/docs/parameters.html#batt-crt-volt-critical-battery-voltage))- _중요 작업_을 트리거하는 배터리 전압입니다.
-- **Low mAh threshold**([BATT_LOW_MAH](http://ardupilot.org/copter/docs/parameters.html#batt-low-mah-low-battery-capacity)) - _낮은 작업_을 트리거하는 배터리 용량입니다.
-- **Critical mAh threshold**([BATT_CRT_MAH](http://ardupilot.org/copter/docs/parameters.html#batt-crt-mah-battery-critical-capacity)) - _중요한 작업_을 트리거하는 배터리 용량입니다.
+- **Low voltage threshold**([BATT_LOW_VOLT](http://ardupilot.org/copter/docs/parameters.html#batt-low-volt-low-battery-voltage)) - _낮은 동&#xC791;_&#xC744; 트리거하는 배터리 전압입니다.
+- **Critical voltage threshold<**([BATT_CRT_VOLT](http://ardupilot.org/copter/docs/parameters.html#batt-crt-volt-critical-battery-voltage))- _중요 작&#xC5C5;_&#xC744; 트리거하는 배터리 전압입니다.
+- **Low mAh threshold**([BATT_LOW_MAH](http://ardupilot.org/copter/docs/parameters.html#batt-low-mah-low-battery-capacity)) - _낮은 작&#xC5C5;_&#xC744; 트리거하는 배터리 용량입니다.
+- **Critical mAh threshold**([BATT_CRT_MAH](http://ardupilot.org/copter/docs/parameters.html#batt-crt-mah-battery-critical-capacity)) - _중요한 작&#xC5C5;_&#xC744; 트리거하는 배터리 용량입니다.
 
 ### 일반적인 안전장치 트리거 {#failsafe_triggers_copter}
 
@@ -49,7 +49,7 @@ _QGroundControl_은 ArduPilot에서 폴리곤 펜스 또는 랠리 포인트를 
 
 ### 지오펜스 {#geofence_copter}
 
-이 패널은 원통형 [Simple Geofence](http://ardupilot.org/copter/docs/ac2_simple_geofence.html)에 대한 매개변수를 설정합니다.
+This panel sets the parameters for the cylindrical [Simple Geofence](https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html).
 울타리 반경 또는 높이 활성화 여부, 위반 최대값 및 위반 시 조치를 설정할 수 있습니다.
 
 설정 옵션은 다음과 같습니다:
@@ -78,7 +78,7 @@ _QGroundControl_은 ArduPilot에서 폴리곤 펜스 또는 랠리 포인트를 
 
 ### 시동 검사 {#arming_checks_copter}
 
-이 패널은 어떤 [사전 ARM 안전 검사](http://ardupilot.org/copter/docs/prearm_safety_check.html) 활성 여부를 설정합니다.
+This panel sets which [Pre-ARM Safety Checks](https://ardupilot.org/copter/docs/common-prearm-safety-checks.html) are enabled.
 
 설정 옵션은 다음과 같습니다:
 

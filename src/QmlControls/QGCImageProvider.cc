@@ -1,15 +1,13 @@
 #include "QGCImageProvider.h"
 
-#include <QtGui/QPainter>
 #include <QtGui/QFont>
+#include <QtGui/QPainter>
 
-QGCImageProvider::QGCImageProvider(QQmlImageProviderBase::ImageType imageType)
-    : QQuickImageProvider(imageType)
+QGCImageProvider::QGCImageProvider()
+    : QQuickImageProvider(QQmlImageProviderBase::ImageType::Image)
     , _dummy(320, 240, QImage::Format_RGBA8888)
 {
     // qCDebug(ImageProtocolManagerLog) << Q_FUNC_INFO << this;
-
-    Q_ASSERT(imageType == QQmlImageProviderBase::ImageType::Image);
 
     // Dummy temporary image until something comes along
     _dummy.fill(Qt::black);
@@ -27,7 +25,7 @@ QGCImageProvider::~QGCImageProvider()
     // qCDebug(ImageProtocolManagerLog) << Q_FUNC_INFO << this;
 }
 
-QImage QGCImageProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
+QImage QGCImageProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize)
 {
     Q_UNUSED(requestedSize);
 
@@ -45,7 +43,7 @@ QImage QGCImageProvider::requestImage(const QString &id, QSize *size, const QSiz
     }
 
     bool ok = false;
-    const uint8_t vehicleId = url[0].toUInt(&ok);
+    const quint32 vehicleId = url[0].toUInt(&ok);
     if (!ok) {
         return _dummy;
     }

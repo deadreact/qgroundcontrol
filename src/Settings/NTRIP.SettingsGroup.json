@@ -41,7 +41,7 @@
         {
             "name": "ntripMountpoint",
             "shortDesc": "Mount Point",
-            "longDesc": "NTRIP mount point. Leave blank for RTCM over TCP",
+            "longDesc": "Enter the stream name or use Browse to select a mount point before connecting.",
             "type": "string",
             "default": "",
             "label": "Mount Point"
@@ -58,7 +58,7 @@
         {
             "name": "ntripUseTls",
             "shortDesc": "Use TLS encryption",
-            "longDesc": "Connect using TLS/SSL encryption (required for some SPARTN casters on port 2102)",
+            "longDesc": "Use TLS to encrypt the connection to the caster, including credentials and position reports.",
             "type": "bool",
             "default": false,
             "label": "Use TLS encryption"
@@ -72,18 +72,25 @@
             "label": "Accept self-signed certificates"
         },
         {
+            "name": "ntripPinnedCertificate",
+            "shortDesc": "Trusted self-signed caster certificate",
+            "type": "string",
+            "default": "",
+            "label": "Trusted caster certificate"
+        },
+        {
             "name": "ntripGgaPositionSource",
-            "shortDesc": "GGA Position Source",
+            "shortDesc": "Position reported to the caster. Network (VRS) mountpoints need it; Auto selects the best available source.",
             "longDesc": "Position source for NMEA GGA sentences sent to the NTRIP caster. Auto selects the best available source.",
             "type": "uint8",
-            "enumStrings": "Auto,Vehicle GPS,Vehicle EKF,RTK Base Station,GCS Position",
+            "enumStrings": "Auto,Vehicle GPS,Vehicle EKF,RTK Receiver,GCS Position",
             "enumValues": "0,1,2,3,4",
             "default": 0,
             "label": "GGA Position Source"
         },
         {
             "name": "ntripGgaIntervalSec",
-            "shortDesc": "GGA Send Interval",
+            "shortDesc": "How often the position is reported to the caster.",
             "longDesc": "How often to send NMEA GGA sentences upstream to the NTRIP caster. VRS mountpoints typically require 1-10s; set lower for tighter VRS tracking, higher to reduce bandwidth.",
             "type": "uint32",
             "default": 5,
@@ -93,58 +100,45 @@
             "label": "GGA Send Interval"
         },
         {
-            "name": "ntripUdpForwardEnabled",
-            "shortDesc": "Forward received RTCM correction data to another application via UDP.",
-            "longDesc": "Forward received RTCM correction data via UDP to the specified address and port",
-            "type": "bool",
-            "default": false,
-            "label": "UDP forward RTCM data",
-            "keywords": "udp forward,relay,corrections forward"
-        },
-        {
-            "name": "ntripUdpTargetAddress",
-            "shortDesc": "IP address to forward RTCM correction data to.",
-            "longDesc": "IP address to forward RTCM data to via UDP",
+            "name": "ntripVersion1Casters",
+            "shortDesc": "Casters that take NTRIP version 1 requests only",
             "type": "string",
             "default": "",
-            "label": "UDP target address",
-            "keywords": "udp forward,relay"
+            "label": "NTRIP version 1 casters"
         },
         {
-            "name": "ntripUdpTargetPort",
-            "shortDesc": "Port number for forwarding RTCM correction data via UDP.",
-            "longDesc": "Port to forward RTCM data to via UDP",
-            "type": "uint16",
-            "default": 0,
-            "label": "UDP target port",
-            "keywords": "udp forward,relay"
+            "name": "ntripSavedCasters",
+            "shortDesc": "Saved NTRIP casters",
+            "type": "string",
+            "default": "",
+            "label": "Saved casters"
         },
         {
-            "name": "rtcmUdpInputEnabled",
-            "shortDesc": "Enable UDP RTCM input",
-            "longDesc": "Listen on a UDP port for incoming RTCM3 correction data and forward it to connected vehicles via MAVLink GPS_RTCM_DATA.",
+            "name": "ntripFailoverEnabled",
+            "shortDesc": "Try saved casters in order after three failed connection attempts.",
+            "longDesc": "Try the next saved caster after three consecutive temporary failures. Check the primary login and mountpoint if the caster rejects the request.",
             "type": "bool",
             "default": false,
-            "label": "Enable UDP RTCM input"
+            "label": "Fall back to saved casters"
         },
         {
-            "name": "rtcmUdpInputPort",
-            "shortDesc": "UDP RTCM input port",
-            "longDesc": "UDP port to listen on for incoming RTCM3 correction data.",
-            "type": "uint32",
-            "default": 13320,
-            "min": 1024,
-            "max": 65535,
-            "decimalPlaces": 0,
-            "label": "UDP RTCM input port"
-        },
-        {
-            "name": "rtcmUdpValidate",
-            "shortDesc": "UDP RTCM enable validation",
-            "longDesc": "Enable validation of incoming data as RTCM and drop garbage (improves security).",
+            "name": "ntripRequireVehicle",
+            "shortDesc": "Connect only while a vehicle is connected",
+            "longDesc": "Start streaming when a vehicle connects. Pause 10 seconds after the last vehicle disconnects.",
             "type": "bool",
-            "default": true,
-            "label": "UDP RTCM enable validation"
+            "default": false,
+            "label": "Connect only with a vehicle"
+        },
+        {
+            "name": "ntripDataCapMB",
+            "shortDesc": "Stop after downloading this many MB. Enter 0 for unlimited use.",
+            "longDesc": "End the NTRIP connection once this many megabytes have arrived from the caster since it was connected, across reconnects. 0 sets no limit. The count starts again with Connect or Retry and is not kept when the application is closed.",
+            "type": "uint32",
+            "default": 0,
+            "min": 0,
+            "max": 1000000,
+            "units": "MB",
+            "label": "Data limit"
         }
     ]
 }

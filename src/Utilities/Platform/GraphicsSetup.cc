@@ -1,15 +1,18 @@
 #include "GraphicsSetup.h"
 
+#include <memory>
+
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QRunnable>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtGui/QPlatformSurfaceEvent>
 #include <QtQuick/QQuickGraphicsConfiguration>
 #include <QtQuick/QQuickGraphicsDevice>
 #include <QtQuick/QQuickWindow>
-#include <memory>
 #include <rhi/qrhi.h>
 
 #include "QGCLoggingCategory.h"
@@ -83,8 +86,7 @@ bool parseHex32(const QString& spec, quint32& value)
 
 qint32 signExtend32(quint32 value)
 {
-    const qint64 signedValue =
-        (value <= 0x7FFFFFFFU) ? static_cast<qint64>(value) : (static_cast<qint64>(value) - 0x100000000LL);
+    const qint64 signedValue = (value <= 0x7FFFFFFFU) ? static_cast<qint64>(value) : (static_cast<qint64>(value) - 0x100000000LL);
     return static_cast<qint32>(signedValue);
 }
 
@@ -120,16 +122,14 @@ void configureForcedD3DAdapter(QQuickWindow* window)
 
     // Must run before QRhi creation; Qt Quick owns the adapter after scene graph init.
     window->setGraphicsDevice(QQuickGraphicsDevice::fromAdapter(luidLow, luidHigh));
-    qCWarning(GraphicsSetupLog).nospace()
-        << "QGC_FORCE_VIDEO_GPU: forcing adapter LUID low=0x" << QString::number(luidLow, 16) << " high=0x"
-        << QString::number(static_cast<quint32>(luidHigh), 16);
+    qCWarning(GraphicsSetupLog).nospace() << "QGC_FORCE_VIDEO_GPU: forcing adapter LUID low=0x" << QString::number(luidLow, 16) << " high=0x"
+                                          << QString::number(static_cast<quint32>(luidHigh), 16);
 }
 #else
 void warnForcedGpuUnsupported()
 {
     if (qEnvironmentVariableIsSet(kEnvForceVideoGpu)) {
-        qCWarning(GraphicsSetupLog)
-            << "QGC_FORCE_VIDEO_GPU is Windows/D3D-only; ignoring LUID" << qEnvironmentVariable(kEnvForceVideoGpu);
+        qCWarning(GraphicsSetupLog) << "QGC_FORCE_VIDEO_GPU is Windows/D3D-only; ignoring LUID" << qEnvironmentVariable(kEnvForceVideoGpu);
     }
 }
 #endif
@@ -137,14 +137,14 @@ void warnForcedGpuUnsupported()
 const char* hdrFormatName(QRhiSwapChain::Format f)
 {
     switch (f) {
-        case QRhiSwapChain::SDR:
-            return "SDR";
-        case QRhiSwapChain::HDRExtendedSrgbLinear:
-            return "HDRExtendedSrgbLinear";
-        case QRhiSwapChain::HDR10:
-            return "HDR10";
-        case QRhiSwapChain::HDRExtendedDisplayP3Linear:
-            return "HDRExtendedDisplayP3Linear";
+    case QRhiSwapChain::SDR:
+        return "SDR";
+    case QRhiSwapChain::HDRExtendedSrgbLinear:
+        return "HDRExtendedSrgbLinear";
+    case QRhiSwapChain::HDR10:
+        return "HDR10";
+    case QRhiSwapChain::HDRExtendedDisplayP3Linear:
+        return "HDRExtendedDisplayP3Linear";
     }
     return "Unknown";
 }
@@ -165,21 +165,51 @@ void probeHdr(QQuickWindow* window)
     sc->setWindow(window);
 
     const QRhiSwapChainHdrInfo info = sc->hdrInfo();
-    qCDebug(GraphicsSetupLog).nospace()
-        << "HDR display info: limitsType=" << static_cast<int>(info.limitsType)
-        << " luminanceBehavior=" << static_cast<int>(info.luminanceBehavior) << " sdrWhiteLevel=" << info.sdrWhiteLevel;
+    qCDebug(GraphicsSetupLog).nospace() << "HDR display info: limitsType=" << static_cast<int>(info.limitsType) << " luminanceBehavior=" << static_cast<int>(info.luminanceBehavior)
+                                        << " sdrWhiteLevel=" << info.sdrWhiteLevel;
 
-    for (const QRhiSwapChain::Format f :
-         {QRhiSwapChain::HDRExtendedSrgbLinear, QRhiSwapChain::HDR10, QRhiSwapChain::HDRExtendedDisplayP3Linear}) {
+    for (const QRhiSwapChain::Format f : {QRhiSwapChain::HDRExtendedSrgbLinear, QRhiSwapChain::HDR10, QRhiSwapChain::HDRExtendedDisplayP3Linear}) {
         qCDebug(GraphicsSetupLog) << "HDR format" << hdrFormatName(f) << "supported:" << sc->isFormatSupported(f);
     }
 
     if (envFlag(kEnvHdrOutput)) {
-        qCWarning(GraphicsSetupLog)
-            << "QGC_HDR_OUTPUT set but Qt Quick exposes no public swapchain-format setter in this"
-            << "Qt version; staying on SDR. (Diagnostic only.)";
+        qCWarning(GraphicsSetupLog) << "QGC_HDR_OUTPUT set but Qt Quick exposes no public swapchain-format setter in this"
+                                    << "Qt version; staying on SDR. (Diagnostic only.)";
     }
 }
+
+void checkSoftwareDevice(QQuickWindow* window)
+{
+    const QRhi* const rhi = window->rhi();
+    if (!rhi) {
+        return;
+    }
+
+    const QRhiDriverInfo info = rhi->driverInfo();
+    if (info.deviceType != QRhiDriverInfo::CpuDevice) {
+        qCWarning(GraphicsSetupLog) << "Software rendering requested but not achieved; using" << rhi->backendName() << info.deviceName;
+    }
+}
+
+/// Configures the first QQuickWindow whose native surface is created, then removes itself.
+class FirstWindowConfigurator final : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if ((event->type() == QEvent::PlatformSurface) && (static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated)) {
+            if (auto* const window = qobject_cast<QQuickWindow*>(watched)) {
+                QCoreApplication::instance()->removeEventFilter(this);
+                configureMainWindow(window);
+                deleteLater();
+            }
+        }
+        return false;
+    }
+};
 
 }  // namespace
 
@@ -190,9 +220,10 @@ void configureMainWindow(QQuickWindow* window)
         return;
     }
 
-    if (window->isSceneGraphInitialized()) {
-        qCWarning(GraphicsSetupLog)
-            << "Scene graph already initialized before configureMainWindow; skipping RHI config";
+    // The window's own QRhi, not isSceneGraphInitialized(): the basic render loop shares one render context, so a new
+    // window reports an initialized scene graph once any other window has rendered.
+    if (window->rhi()) {
+        qCWarning(GraphicsSetupLog) << "Scene graph already initialized before configureMainWindow; skipping RHI config";
     } else {
         QQuickGraphicsConfiguration config = window->graphicsConfiguration();
 
@@ -211,19 +242,31 @@ void configureMainWindow(QQuickWindow* window)
 #else
         warnForcedGpuUnsupported();
 #endif
+
+        if (config.prefersSoftwareDevice()) {
+            QObject::connect(window, &QQuickWindow::sceneGraphInitialized, window, [window]() { checkSoftwareDevice(window); }, Qt::DirectConnection);
+        }
     }
 
     if (!envFlag(kEnvRhiDebug) && !envFlag(kEnvHdrOutput)) {
         return;
     }
     QQuickWindow* win = window;
-    if (win->isSceneGraphInitialized()) {
+    if (win->rhi()) {
         win->scheduleRenderJob(QRunnable::create([win]() { probeHdr(win); }), QQuickWindow::BeforeSynchronizingStage);
         win->update();
     } else {
-        QObject::connect(
-            win, &QQuickWindow::sceneGraphInitialized, win, [win]() { probeHdr(win); }, Qt::DirectConnection);
+        QObject::connect(win, &QQuickWindow::sceneGraphInitialized, win, [win]() { probeHdr(win); }, Qt::DirectConnection);
     }
+}
+
+void configureMainWindowOnCreation()
+{
+    QCoreApplication* const app = QCoreApplication::instance();
+    if (!app) {
+        return;
+    }
+    app->installEventFilter(new FirstWindowConfigurator(app));
 }
 
 }  // namespace GraphicsSetup

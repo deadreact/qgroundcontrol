@@ -11,9 +11,11 @@ on:
   merge_group:
   workflow_dispatch:
 
+# Only a pull request's superseded runs are cancelled. Every other run has its own group, so a newer
+# push neither cancels it nor replaces it while it waits.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CODEQL_ACTION_OVERLAY_ANALYSIS: "false"
@@ -27,25 +29,20 @@ permissions:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    # On ubuntu-22.04, about 1 in 7 PR runs failed checkout after ~100 s and then hung in
+    # harden-runner's post step until the timeout; ubuntu-latest jobs with the same steps never did.
+    runs-on: ubuntu-latest
+    # An analysis takes about 80 s; a hung runner should not hold the check for long.
+    timeout-minutes: 10
 
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: c-cpp
-            build-mode: none
-          - language: actions
-            build-mode: none
-          - language: java-kotlin
-            build-mode: none
-          - language: python
-            build-mode: none
+        language: [actions, java-kotlin, python]
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -59,7 +56,7 @@ jobs:
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          build-mode: none
           config-file: ./.github/codeql/codeql-config.yml
           trap-caching: false
           dependency-caching: false

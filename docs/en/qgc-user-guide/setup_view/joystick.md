@@ -7,7 +7,7 @@ Flying with a Joystick (or [virtual thumb-sticks](../settings_view/virtual_joyst
 :::
 
 ::: info
-Joystick and Gamepad support is enabled using the cross-platform [SDL2](http://www.libsdl.org/index.php) library.
+Joystick and Gamepad support is enabled using the cross-platform [SDL2](https://github.com/libsdl-org/SDL/tree/SDL2) library.
 Compatibility with a particular controller depends on SDL (all buttons that are exposed by that API are displayed through the _QGroundControl_ UI).
 A [number of common joysticks and gamepads](#supported-joysticks) are known to work.
 :::
@@ -18,7 +18,7 @@ The joystick is _enabled_ as the last step of the calibration process.
 
 ## Enabling PX4 Joystick Support
 
-To enable Joystick support in PX4 you need to set the parameter [`COM_RC_IN_MODE`](https://docs.px4.io/en/main/advanced_config/parameter_reference.html#COM_RC_IN_MODE) to `1` - _Joystick_.
+To enable Joystick support in PX4 you need to set the parameter [`COM_RC_IN_MODE`](https://docs.px4.io/main/en/advanced_config/parameter_reference.html#COM_RC_IN_MODE) to `1` - _Joystick_.
 If this parameter is `0` then _Joystick_ will not be offered as a setup option.
 
 This is enabled by default for PX4 SITL builds (see the [Parameters](../setup_view/parameters.md) topic for information on how to find and set a particular parameter).
@@ -36,10 +36,8 @@ To configure a joystick:
 1. Select the **Gear** icon (Vehicle Setup) in the top toolbar and then **Joystick** in the sidebar.
    The screen below will appear.
 
-
 1. Make sure your joystick is selected in the **Active joystick** dropdown.
 1. Go to the **Calibrate** Tab, press the **Start** button and then follow the on-screen instructions to calibrate/move the sticks.
-
 
    The joystick is _enabled_ as the last step of the calibration process.
 
@@ -48,15 +46,15 @@ To configure a joystick:
     :::
 
 1. Test the buttons and sticks work as intended by pressing them, and viewing the result in the Axis/Button monitor in the **General** tab.
-1. Select the flight modes/vehicle functions activated by each joystick button.
+1. In the **Buttons** tab, select a button number and the flight mode/vehicle function it should activate, then select **Add**.
+   Assigned buttons are listed by button number: change the action directly in the list, or select the trash can icon to remove the assignment.
 
 ## Advanced Options
 
 Some additional Options are available at the **Advanced** tab.
-These options may be useful for specific, unsual setups, for increasing sensibility, and for handling noisy joysticks.
+These options may be useful for specific, unusual setups, for increasing sensibility, and for handling noisy joysticks.
 
 ### Throttle Options
-
 
 - **Center stick is zero throttle**: Centered or lowered stick sends 0 in [MANUAL_CONTROL **z**](https://mavlink.io/en/messages/common.html#MANUAL_CONTROL), raised stick sends 1000.
   - **Spring loaded throttle smoothing**: In this mode you control not the throttle itself, but the rate at which it increases/decreases.
@@ -70,17 +68,22 @@ These options may be useful for specific, unsual setups, for increasing sensibil
 
 The expo slider allows you to make the sticks less sensitive in the center, allowing finer control in this zone.
 
-
 The slider adjusts the curvature of the exponential curve.
 
-
 The higher the Expo value, the flatter the curve is at the center, and steeper it is at the edges.
+
+### Raw Joystick Mode
+
+The **Use as raw joystick** setting is only shown for controllers that SDL reports as gamepads.
+When enabled, the device is read through SDL's plain joystick interface so every axis keeps its full range, instead of being squeezed into the standard gamepad layout.
+Turn this on when some axes only show half their range — common for RC transmitters used as USB joysticks, see [Joystick Calibration failures](../troubleshooting/joystick_calibration.md).
+RC transmitters with known USB ids enable it automatically.
+Changing it requires recalibration.
 
 ### Advanced Settings
 
 The advanced settings are not recommended for everyday users.
 They can cause unpredicted results if used incorrectly.
-
 
 The following settings are available:
 
@@ -106,10 +109,8 @@ The following settings are available:
     In this figure, point B would command full pitch forward and full roll right, but the joystick is not able to reach point B because the retainer is circular.
     This means that you will not be able to achieve full roll and pitch deflection simultaneously.
 
-
   - **Enabled:** The joystick values are adjusted in software to ensure full range of commands.
     The usable area of travel and resolution is decreased, however, because the area highlighted grey in the figure is no longer used.
-
 
 - **Deadbands:** Deadbands allow input changes to be ignored when the sticks are near their neutral positions.
   This helps to avoid noise or small oscillations on sensitive sticks which may be interpreted as commands, or small offsets when sticks do not re-center well.
@@ -132,22 +133,28 @@ The wireless connection needs some setup.
 
 ##### Linux Ubuntu setup
 
-To make the controller work wirelessly under Linux the [jstest-gtk](https://jstest-gtk.gitlab.io/) and [ds4drv](https://github.com/chrippa/ds4drv) utilities are needed.
+To make the controller work wirelessly under Linux the [jstest-gtk](https://github.com/Grumbel/jstest-gtk) and [ds4drv](https://github.com/chrippa/ds4drv) utilities are needed.
 
 The steps are:
 
 1. Install _jstest-gtk_:
-   ```
+
+   ```bash
    sudo apt install jstest-gtk
    ```
+
 1. Install _ds4drv_:
-   ```
+
+   ```bash
    sudo pip install ds4drv
    ```
+
 1. Run ds4drv
-   ```
+
+   ```bash
    sudo ds4drv
    ```
+
 1. Hold **Share** button and then **PS** button until controller LED starts blinking rapidly.
    The _ds4drv_ should then detect a new device.
 1. Last of all, you should check the controller setup by running the _jstest-gtk_ utility.
@@ -179,7 +186,7 @@ For another radio, the first command above can be found by using the [jstest sof
 jstest-sdl -l
 ```
 
-**Take care of the channels remapping you need to do between a2, a3 and other if needed**
+Take care of the channels remapping you need to do between a2, a3 and other if needed.
 
 ### Logitech Gamepad F310
 
@@ -187,7 +194,7 @@ The Logitech Gamepad F310 has been tested via USB on MacOSX "Sierra".
 
 ### Logitech Extreme 3D Pro
 
-The [Logitech Extreme 3D Pro](http://gaming.logitech.com/en-ch/product/extreme-3d-pro-joystick) Joystick has been tested on all platforms (Linux, Windows, Mac OSX).
+The Logitech Extreme 3D Pro Joystick has been tested on all platforms (Linux, Windows, Mac OSX).
 This is a single stick controller that can also be twisted. The main stick axes are used for pitch and roll, while the twist action is used for yaw. The throttle is mapped onto a separate wheel.
 
 ### Logitech F710 Gamepad

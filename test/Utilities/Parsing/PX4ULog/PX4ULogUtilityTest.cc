@@ -3,12 +3,12 @@
 #include <cstring>
 #include <vector>
 
-#include <QtCore/QByteArray>
-#include <QtCore/QList>
-
 #include <ulog_cpp/messages.hpp>
 #include <ulog_cpp/subscription.hpp>
 #include <ulog_cpp/writer.hpp>
+
+#include <QtCore/QByteArray>
+#include <QtCore/QList>
 
 #include "PX4ULogUtility.h"
 
@@ -94,36 +94,26 @@ void PX4ULogUtilityTest::_testGetVersionInvalid()
 // Timestamp Tests
 // ============================================================================
 
+void PX4ULogUtilityTest::_testGetHeaderTimestamp_data()
+{
+    QTest::addColumn<QByteArray>("header");
+    QTest::addColumn<quint64>("expected");
+    const QByteArray header = QByteArray::fromHex("554c6f6701120000c0ba8a3cd5620400");
+    QTest::newRow("little-endian") << header << quint64{1234567890123456ULL};
+    QTest::newRow("high-bit") << QByteArray::fromHex("554c6f67011200000807060504030281") << quint64{0x8102030405060708ULL};
+    QTest::newRow("invalid-magic") << QByteArray(16, '\0') << quint64{0};
+    for (int size = 0; size < PX4ULogUtility::kHeaderSize; ++size) {
+        const QByteArray name = QByteArray("truncated-") + QByteArray::number(size);
+        QTest::newRow(name.constData()) << header.first(size) << quint64{0};
+    }
+}
+
 void PX4ULogUtilityTest::_testGetHeaderTimestamp()
 {
-    // Create a valid ULog header with timestamp
-    char header[16];
-    memset(header, 0, sizeof(header));
-
-    // Magic bytes
-    header[0] = 'U';
-    header[1] = 'L';
-    header[2] = 'o';
-    header[3] = 'g';
-
-    // Version and flags
-    header[4] = 0x01;  // version
-    header[5] = 0x12;  // compat flags
-    header[6] = 0x00;  // incompat flags
-    header[7] = 0x00;
-
-    // Timestamp at offset 8 (8 bytes, little-endian)
-    uint64_t timestamp = 1234567890123456ULL;
-    memcpy(header + 8, &timestamp, sizeof(timestamp));
-
-    QCOMPARE(PX4ULogUtility::getHeaderTimestamp(header, sizeof(header)), timestamp);
-
-    // Invalid header should return 0
-    char invalid[16] = {0};
-    QCOMPARE(PX4ULogUtility::getHeaderTimestamp(invalid, sizeof(invalid)), 0ULL);
-
-    // Too small
-    QCOMPARE(PX4ULogUtility::getHeaderTimestamp(header, 8), 0ULL);
+    QFETCH(QByteArray, header);
+    QFETCH(quint64, expected);
+    const QByteArray unaligned = QByteArray(1, '\xff') + header;
+    QCOMPARE(PX4ULogUtility::getHeaderTimestamp(unaligned.constData() + 1, header.size()), expected);
 }
 
 // ============================================================================
@@ -147,8 +137,8 @@ namespace {
 std::vector<uint8_t> makeTestMsgPayload(uint64_t timestamp, float value)
 {
     std::vector<uint8_t> buf(12);
-    memcpy(buf.data(),     &timestamp, 8);
-    memcpy(buf.data() + 8, &value,     4);
+    memcpy(buf.data(), &timestamp, 8);
+    memcpy(buf.data() + 8, &value, 4);
     return buf;
 }
 
@@ -161,16 +151,11 @@ QByteArray buildTestULog(int count, uint64_t baseTimestamp = 500000ULL, float ba
 
     // ulog_cpp::Writer is concrete (all DataHandlerInterface methods have
     // default no-op implementations).  We just capture the serialized bytes.
-    ulog_cpp::Writer writer([&](const uint8_t *data, int length) {
-        buffer.insert(buffer.end(), data, data + length);
-    });
+    ulog_cpp::Writer writer([&](const uint8_t* data, int length) { buffer.insert(buffer.end(), data, data + length); });
 
     // --- Header section ---
     writer.fileHeader(ulog_cpp::FileHeader{});
-    writer.messageFormat(ulog_cpp::MessageFormat{
-        "test_msg",
-        {ulog_cpp::Field{"uint64_t", "timestamp"}, ulog_cpp::Field{"float", "value"}}
-    });
+    writer.messageFormat(ulog_cpp::MessageFormat{"test_msg", {ulog_cpp::Field{"uint64_t", "timestamp"}, ulog_cpp::Field{"float", "value"}}});
     writer.headerComplete();
 
     // --- Data section ---
@@ -178,15 +163,15 @@ QByteArray buildTestULog(int count, uint64_t baseTimestamp = 500000ULL, float ba
     writer.addLoggedMessage(ulog_cpp::AddLoggedMessage{0, msgId, "test_msg"});
 
     for (int i = 0; i < count; ++i) {
-        const uint64_t ts  = baseTimestamp + static_cast<uint64_t>(i) * 500000ULL;
-        const float    val = baseValue + static_cast<float>(i);
+        const uint64_t ts = baseTimestamp + static_cast<uint64_t>(i) * 500000ULL;
+        const float val = baseValue + static_cast<float>(i);
         writer.data(ulog_cpp::Data{msgId, makeTestMsgPayload(ts, val)});
     }
 
-    return QByteArray(reinterpret_cast<const char *>(buffer.data()), static_cast<int>(buffer.size()));
+    return QByteArray(reinterpret_cast<const char*>(buffer.data()), static_cast<int>(buffer.size()));
 }
 
-} // namespace
+}  // namespace
 
 void PX4ULogUtilityTest::_testIterateMessages()
 {
@@ -194,15 +179,15 @@ void PX4ULogUtilityTest::_testIterateMessages()
 
     int callCount = 0;
     uint64_t gotTimestamp = 0;
-    float    gotValue     = 0.f;
+    float gotValue = 0.f;
 
     QString error;
     const bool ok = PX4ULogUtility::iterateMessages(
         ulog.constData(), ulog.size(), "test_msg",
-        [&](const ulog_cpp::TypedDataView &sample) {
+        [&](const ulog_cpp::TypedDataView& sample) {
             ++callCount;
             gotTimestamp = sample.at("timestamp").as<uint64_t>();
-            gotValue     = sample.at("value").as<float>();
+            gotValue = sample.at("value").as<float>();
             return true;
         },
         error);
@@ -211,8 +196,7 @@ void PX4ULogUtilityTest::_testIterateMessages()
     QVERIFY(error.isEmpty());
     QCOMPARE(callCount, 1);
     QCOMPARE(gotTimestamp, 1000000ULL);
-    QVERIFY2(qAbs(gotValue - 3.14f) < 0.001f,
-             qPrintable(QStringLiteral("Expected 3.14, got %1").arg(static_cast<double>(gotValue))));
+    QVERIFY2(qAbs(gotValue - 3.14f) < 0.001f, qPrintable(QStringLiteral("Expected 3.14, got %1").arg(static_cast<double>(gotValue))));
 }
 
 void PX4ULogUtilityTest::_testIterateMessagesMultiple()
@@ -222,12 +206,12 @@ void PX4ULogUtilityTest::_testIterateMessagesMultiple()
 
     int callCount = 0;
     QList<uint64_t> timestamps;
-    QList<float>    values;
+    QList<float> values;
 
     QString error;
     const bool ok = PX4ULogUtility::iterateMessages(
         ulog.constData(), ulog.size(), "test_msg",
-        [&](const ulog_cpp::TypedDataView &sample) {
+        [&](const ulog_cpp::TypedDataView& sample) {
             ++callCount;
             timestamps.append(sample.at("timestamp").as<uint64_t>());
             values.append(sample.at("value").as<float>());
@@ -239,12 +223,11 @@ void PX4ULogUtilityTest::_testIterateMessagesMultiple()
     QCOMPARE(callCount, kCount);
 
     for (int i = 0; i < kCount; ++i) {
-        const uint64_t expectedTs  = 100000ULL + static_cast<uint64_t>(i) * 500000ULL;
-        const float    expectedVal = static_cast<float>(i);
+        const uint64_t expectedTs = 100000ULL + static_cast<uint64_t>(i) * 500000ULL;
+        const float expectedVal = static_cast<float>(i);
         QCOMPARE(timestamps[i], expectedTs);
         QVERIFY2(qAbs(values[i] - expectedVal) < 0.001f,
-                 qPrintable(QStringLiteral("Record %1: expected %2, got %3")
-                     .arg(i).arg(static_cast<double>(expectedVal)).arg(static_cast<double>(values[i]))));
+                 qPrintable(QStringLiteral("Record %1: expected %2, got %3").arg(i).arg(static_cast<double>(expectedVal)).arg(static_cast<double>(values[i]))));
     }
 }
 
@@ -257,11 +240,14 @@ void PX4ULogUtilityTest::_testIterateMessagesUnknownMessage()
     QString error;
     const bool ok = PX4ULogUtility::iterateMessages(
         ulog.constData(), ulog.size(), "nonexistent_msg",
-        [&](const ulog_cpp::TypedDataView &) { ++callCount; return true; },
+        [&](const ulog_cpp::TypedDataView&) {
+            ++callCount;
+            return true;
+        },
         error);
 
-    QVERIFY2(ok, qPrintable(error));   // parse still succeeds
-    QCOMPARE(callCount, 0);            // callback never fires
+    QVERIFY2(ok, qPrintable(error));  // parse still succeeds
+    QCOMPARE(callCount, 0);           // callback never fires
 }
 
 void PX4ULogUtilityTest::_testIterateMessagesFatalError()
@@ -273,7 +259,10 @@ void PX4ULogUtilityTest::_testIterateMessagesFatalError()
     QString error;
     const bool ok = PX4ULogUtility::iterateMessages(
         garbage.constData(), garbage.size(), "test_msg",
-        [&](const ulog_cpp::TypedDataView &) { ++callCount; return true; },
+        [&](const ulog_cpp::TypedDataView&) {
+            ++callCount;
+            return true;
+        },
         error);
 
     QVERIFY(!ok);
@@ -285,7 +274,11 @@ void PX4ULogUtilityTest::_testIterateMessagesFatalError()
     const QByteArray empty;
     QVERIFY(!PX4ULogUtility::iterateMessages(
         empty.constData(), empty.size(), "test_msg",
-        [&](const ulog_cpp::TypedDataView &) { ++callCount; return true; }, error2));
+        [&](const ulog_cpp::TypedDataView&) {
+            ++callCount;
+            return true;
+        },
+        error2));
     QCOMPARE(callCount, 0);
 }
 

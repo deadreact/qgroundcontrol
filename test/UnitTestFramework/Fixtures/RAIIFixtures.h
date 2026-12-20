@@ -1,18 +1,22 @@
 #pragma once
 
+#include <memory>
+#include <optional>
+
 #include <QtCore/QByteArray>
-#include <QtCore/QList>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonParseError>
+#include <QtCore/QList>
+#include <QtCore/QPointer>
+#include <QtCore/QString>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTemporaryFile>
 #include <QtCore/QUrl>
 #include <QtCore/QVariant>
 #include <QtNetwork/QNetworkReply>
 
-#include <memory>
-
+#include "MAVLinkEnums.h"
 #include "MAVLinkMessageType.h"
 
 class RunGuard;
@@ -48,13 +52,13 @@ public:
     /// Set offline editing vehicle type
     void setOfflineVehicleType(MAV_TYPE vehicleType);
 
-    /// Set a Fact value (will be restored on destruction)
+    /// Restore the Fact's original value on destruction if it still exists.
     void setFactValue(Fact* fact, const QVariant& value);
 
 private:
     struct SavedFact
     {
-        Fact* fact;
+        QPointer<Fact> fact;
         QVariant originalValue;
     };
 
@@ -135,10 +139,7 @@ public:
     TempFileFixture& operator=(const TempFileFixture&) = delete;
 
     /// Check if file was created successfully
-    bool isValid() const
-    {
-        return _file && _file->isOpen();
-    }
+    bool isValid() const { return _file && _file->isOpen(); }
 
     /// Get the file path
     QString path() const;
@@ -151,10 +152,7 @@ public:
     QByteArray readAll();
 
     /// Get underlying QTemporaryFile
-    QTemporaryFile* file() const
-    {
-        return _file.get();
-    }
+    QTemporaryFile* file() const { return _file.get(); }
 
 private:
     std::unique_ptr<QTemporaryFile> _file;
@@ -203,7 +201,9 @@ public:
 
     ~EnvVarFixture()
     {
-        if (!_name) return; // moved-from
+        if (!_name) {
+            return;  // moved-from
+        }
         if (_wasSet) {
             qputenv(_name, _value);
         } else {
@@ -230,6 +230,47 @@ private:
 };
 
 // ============================================================================
+// LoggingCategoryFixture - RAII guard that enables a logging category
+// ============================================================================
+
+/// Enables a QGC logging category so its debug messages are captured, and restores it on destruction.
+class LoggingCategoryFixture
+{
+public:
+    explicit LoggingCategoryFixture(const QString& category);
+    ~LoggingCategoryFixture();
+
+    LoggingCategoryFixture(const LoggingCategoryFixture&) = delete;
+    LoggingCategoryFixture& operator=(const LoggingCategoryFixture&) = delete;
+
+private:
+    QString _category;
+    bool _wasEnabled;
+};
+
+// ============================================================================
+// MavCommandAckTimeoutFixture - short MavCommandQueue ack timeout for timeout-driven tests
+// ============================================================================
+
+/// Shortens the COMMAND_ACK timeout for tests whose outcome depends on at least one ack window
+/// expiring (no ack, or ack only after a retry), so the retry/give-up path doesn't wait the full
+/// production window. Restores the previous override on destruction.
+class MavCommandAckTimeoutFixture
+{
+public:
+    static constexpr int kDefaultTimeoutMs = 500;
+
+    explicit MavCommandAckTimeoutFixture(int timeoutMs = kDefaultTimeoutMs);
+    ~MavCommandAckTimeoutFixture();
+
+    MavCommandAckTimeoutFixture(const MavCommandAckTimeoutFixture&) = delete;
+    MavCommandAckTimeoutFixture& operator=(const MavCommandAckTimeoutFixture&) = delete;
+
+private:
+    std::optional<int> _previousOverride;
+};
+
+// ============================================================================
 // TempDirFixture - RAII wrapper for temporary directories
 // ============================================================================
 
@@ -245,10 +286,7 @@ public:
     TempDirFixture& operator=(const TempDirFixture&) = delete;
 
     /// Check if directory was created successfully
-    bool isValid() const
-    {
-        return _dir && _dir->isValid();
-    }
+    bool isValid() const { return _dir && _dir->isValid(); }
 
     /// Get the directory path
     QString path() const;

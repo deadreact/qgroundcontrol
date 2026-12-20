@@ -4,14 +4,15 @@ Settings that control the behavior and appearance of the [Fly View](../fly_view/
 
 ## General
 
-- **Use preflight checklist** — enable the pre-flight checklist tool in the Fly View
+- **Use preflight checklist** — enable the pre-flight checklist tab in the main status dropdown
 - **Enforce checklist** — prevent arming until all checklist items are complete
 - **Enable multi-vehicle panel** — show the multi-vehicle list when more than one vehicle is connected
 - **Keep Map Centered On Vehicle** — prevent the map from drifting away from the vehicle position
 - **Show Telemetry Log Replay Status Bar** — display the replay control bar when playing back telemetry logs
 - **Show simple camera controls (DIGICAM_CONTROL)** — show basic camera trigger controls for autopilot-connected cameras
-- **Update return to home position based on device location** — send the GCS position as the vehicle's home/RTL point
+- **Update return to home position based on device location** — send the GCS position as the vehicle's home/RTL point. Home keeps its altitude if the [ground station position](gnss_receiver.md#gcs_position) has no altitude above mean sea level.
 - **Enable automatic mission start/resume popups** — show mission start and resume prompts automatically
+- **Allow Force Arm** — show a **Force Arm** button in the [Flight Status](../fly_view/fly_view_toolbar.md#flight-status) dropdown. Force arming bypasses pre-arm checks, use with caution.
 
 ## Guided Commands
 

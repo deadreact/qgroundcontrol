@@ -3,7 +3,6 @@ import QtQuick.Layouts
 
 import QGroundControl
 import QGroundControl.Controls
-import QGroundControl.FactControls
 
 /// File or folder browser control for a string-valued Fact.
 /// Shows a label, the current path (or a default placeholder), and a
@@ -30,7 +29,7 @@ RowLayout {
 
     ColumnLayout {
         Layout.fillWidth:    true
-        Layout.minimumWidth: implicitWidth
+        Layout.minimumWidth: 0
         spacing:             0
 
         QGCLabel {

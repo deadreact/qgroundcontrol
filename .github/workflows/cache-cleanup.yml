@@ -1,10 +1,13 @@
 name: Cache Cleanup
 
 on:
-  # Periodic GC keeps the repo under GitHub's 10 GiB cache cap so a fresh ccache
-  # save never triggers LRU eviction of the build caches we want to keep.
+  # Periodic GC leaves room for fresh rolling build caches, and deletes the compiler-cache
+  # snapshot artifacts that newer snapshots superseded.
   schedule:
     - cron: '17 */6 * * *'
+  # Deletes the closed PR's merge-ref caches.
+  pull_request_target:  # zizmor: ignore[dangerous-triggers] deletes the PR merge-ref cache via trusted base script; no PR code checkout/execution
+    types: [closed]
   workflow_dispatch:
     inputs:
       branch:
@@ -12,12 +15,12 @@ on:
         required: false
         type: string
       dry-run:
-        description: 'List caches without deleting'
+        description: 'List caches and superseded snapshots without deleting'
         required: false
         type: boolean
         default: true
       mode:
-        description: 'prune = keep ccache/cpm and evict the rest; wipe = delete all listed caches'
+        description: 'prune = keep newest build/dependency cache generations and compiler-cache snapshots; wipe = delete all listed caches'
         required: false
         type: choice
         options:
@@ -29,23 +32,36 @@ permissions:
   contents: read
 
 jobs:
-  scheduled-gc:
-    if: github.event_name == 'schedule'
+  cleanup:
+    name: Cleanup Caches
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 5 || 30 }}
     permissions:
+      contents: read
+      # Required to delete cache entries and superseded compiler-cache snapshot artifacts.
       actions: write
-    uses: ./.github/workflows/_cache-cleanup.yml
-    with:
-      dry-run: false
-      prune: true
-      summary: true
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
 
-  manual:
-    if: github.event_name == 'workflow_dispatch'
-    permissions:
-      actions: write
-    uses: ./.github/workflows/_cache-cleanup.yml
-    with:
-      branch: ${{ inputs.branch }}
-      dry-run: ${{ inputs.dry-run }}
-      prune: ${{ inputs.mode == 'prune' }}
-      summary: true
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            tools/_bootstrap.py
+            tools/ci
+            tools/common
+            tools/qgc_tools
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The script takes the branch, deletion, summary, and prune mode from the triggering event.
+      # A prune also deletes superseded compiler-cache snapshots; it fails, deleting none, when
+      # it cannot list the artifacts completely.
+      - name: List and clean caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 tools/ci/cache/gh_cache_cleanup.py

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 import QGroundControl
 import QGroundControl.FactControls
@@ -84,7 +83,7 @@ ColumnLayout {
         ColumnLayout {
             spacing: verticalSpacing
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading: qsTr("Neutral Position")
 
                 RowLayout {
@@ -110,7 +109,7 @@ ColumnLayout {
                 }
             }
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading: qsTr("Retracted Position")
 
                 RowLayout {
@@ -136,7 +135,7 @@ ColumnLayout {
                 }
             }
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading: qsTr("Axis Constraints")
 
                 Repeater {
@@ -184,7 +183,7 @@ ColumnLayout {
                 }
             }
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading: qsTr("RC Targetting")
 
                 RowLayout {
@@ -198,7 +197,6 @@ ColumnLayout {
                         ]
 
                         LabelledComboBox {
-                            id: outputChannelCombo
                             label: modelData.comboLabel
                             comboBoxPreferredWidth: ScreenTools.defaultFontPixelWidth * 30
                             model: _rcChannelModel()
@@ -265,7 +263,7 @@ ColumnLayout {
                 }
             }
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading: qsTr("Servo Controlled Gimbal")
                 visible: gimbalParams.typeFact.rawValue === 1
 

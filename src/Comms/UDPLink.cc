@@ -1,8 +1,4 @@
 #include "UDPLink.h"
-#include "AutoConnectSettings.h"
-#include "QGCLoggingCategory.h"
-#include "QGCNetworkHelper.h"
-#include "SettingsManager.h"
 
 #include <QtCore/QMutexLocker>
 #include <QtCore/QThread>
@@ -12,43 +8,49 @@
 #include <QtNetwork/QNetworkProxy>
 #include <QtNetwork/QUdpSocket>
 
+#include "AutoConnectSettings.h"
+#include "QGCLoggingCategory.h"
+#include "QGCNetworkHelper.h"
+#include "SettingsManager.h"
+
 QGC_LOGGING_CATEGORY(UDPLinkLog, "Comms.UDPLink")
 
 namespace {
-    constexpr int BUFFER_TRIGGER_SIZE = 10 * 1024;
-    constexpr int RECEIVE_TIME_LIMIT_MS = 50;
 
-    bool containsTarget(const QList<std::shared_ptr<UDPClient>> &list, const QHostAddress &address, quint16 port)
-    {
-        for (const std::shared_ptr<UDPClient> &target : list) {
-            if ((target->address == address) && (target->port == port)) {
-                return true;
-            }
+constexpr int BUFFER_TRIGGER_SIZE = 10 * 1024;
+constexpr int RECEIVE_TIME_LIMIT_MS = 50;
+
+bool containsTarget(const QList<std::shared_ptr<UDPClient>>& list, const QHostAddress& address, quint16 port)
+{
+    for (const std::shared_ptr<UDPClient>& target : list) {
+        if ((target->address == address) && (target->port == port)) {
+            return true;
         }
-
-        return false;
     }
 
-    bool containsHost(const QList<std::shared_ptr<UDPClient>> &list, const QString &hostname, quint16 port)
-    {
-        for (const std::shared_ptr<UDPClient> &target : list) {
-            if ((target->hostname == hostname) && (target->port == port)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    return false;
 }
+
+bool containsHost(const QList<std::shared_ptr<UDPClient>>& list, const QString& hostname, quint16 port)
+{
+    for (const std::shared_ptr<UDPClient>& target : list) {
+        if ((target->hostname == hostname) && (target->port == port)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+}  // namespace
 
 /*===========================================================================*/
 
-UDPConfiguration::UDPConfiguration(const QString &name, QObject *parent)
+UDPConfiguration::UDPConfiguration(const QString& name, QObject* parent)
     : LinkConfiguration(name, parent)
-{
-}
+{}
 
-UDPConfiguration::UDPConfiguration(const UDPConfiguration *source, QObject *parent)
+UDPConfiguration::UDPConfiguration(const UDPConfiguration* source, QObject* parent)
     : LinkConfiguration(source, parent)
 {
     qCDebug(UDPLinkLog) << this;
@@ -63,37 +65,21 @@ UDPConfiguration::~UDPConfiguration()
     qCDebug(UDPLinkLog) << this;
 }
 
-void UDPConfiguration::setAutoConnect(bool autoc)
+void UDPConfiguration::copyFrom(const LinkConfiguration* source)
 {
-    if (isAutoConnect() != autoc) {
-        AutoConnectSettings *const settings = SettingsManager::instance()->autoConnectSettings();
-        const QString targetHostIP = settings->udpTargetHostIP()->rawValue().toString();
-        const quint16 targetHostPort = settings->udpTargetHostPort()->rawValue().toUInt();
-        if (autoc) {
-            setLocalPort(settings->udpListenPort()->rawValue().toInt());
-            if (!targetHostIP.isEmpty()) {
-                addHost(targetHostIP, targetHostPort);
-            }
-        } else {
-            setLocalPort(0);
-            if (!targetHostIP.isEmpty()) {
-                removeHost(targetHostIP, targetHostPort);
-            }
-        }
-        LinkConfiguration::setAutoConnect(autoc);
+    const UDPConfiguration* udpSource = qobject_cast<const UDPConfiguration*>(source);
+    if (!udpSource) {
+        qCWarning(UDPLinkLog) << "Invalid source configuration type";
+        return;
     }
-}
 
-void UDPConfiguration::copyFrom(const LinkConfiguration *source)
-{
     LinkConfiguration::copyFrom(source);
 
-    const UDPConfiguration *udpSource = qobject_cast<const UDPConfiguration*>(source);
-
     setLocalPort(udpSource->localPort());
+    setRequireResolvedHosts(udpSource->requireResolvedHosts());
     _targetHosts.clear();
 
-    for (const std::shared_ptr<UDPClient> &target : udpSource->targetHosts()) {
+    for (const std::shared_ptr<UDPClient>& target : udpSource->targetHosts()) {
         if (!containsHost(_targetHosts, target->hostname, target->port)) {
             _targetHosts.append(std::make_shared<UDPClient>(target.get()));
         }
@@ -102,7 +88,7 @@ void UDPConfiguration::copyFrom(const LinkConfiguration *source)
     _updateHostList();
 }
 
-void UDPConfiguration::loadSettings(QSettings &settings, const QString &root)
+void UDPConfiguration::loadSettings(QSettings& settings, const QString& root)
 {
     settings.beginGroup(root);
 
@@ -123,7 +109,7 @@ void UDPConfiguration::loadSettings(QSettings &settings, const QString &root)
     settings.endGroup();
 }
 
-void UDPConfiguration::saveSettings(QSettings &settings, const QString &root) const
+void UDPConfiguration::saveSettings(QSettings& settings, const QString& root) const
 {
     settings.beginGroup(root);
 
@@ -142,7 +128,7 @@ void UDPConfiguration::saveSettings(QSettings &settings, const QString &root) co
     settings.endGroup();
 }
 
-void UDPConfiguration::addHost(const QString &host)
+void UDPConfiguration::addHost(const QString& host)
 {
     if (host.contains(":")) {
         const QStringList hostInfo = host.split(":");
@@ -160,7 +146,7 @@ void UDPConfiguration::addHost(const QString &host)
     }
 }
 
-void UDPConfiguration::addHost(const QString &host, quint16 port)
+void UDPConfiguration::addHost(const QString& host, quint16 port)
 {
     const QString cleanHost = host.trimmed();
     if (cleanHost.isEmpty()) {
@@ -171,16 +157,14 @@ void UDPConfiguration::addHost(const QString &host, quint16 port)
         return;
     }
 
-    const QHostAddress address(_getIpAddress(cleanHost));
-    if (address.isNull()) {
-        qCWarning(UDPLinkLog) << "Could not resolve host:" << cleanHost << "port:" << port << "- will retry on connect";
-    }
+    // Hostnames stay unresolved (null address) until resolveHosts() on connect; DNS lookup blocks.
+    const QHostAddress address(cleanHost);
 
     _targetHosts.append(std::make_shared<UDPClient>(cleanHost, address, port));
     _updateHostList();
 }
 
-void UDPConfiguration::removeHost(const QString &host)
+void UDPConfiguration::removeHost(const QString& host)
 {
     if (host.contains(":")) {
         const QStringList hostInfo = host.split(":");
@@ -195,12 +179,12 @@ void UDPConfiguration::removeHost(const QString &host)
     }
 }
 
-void UDPConfiguration::removeHost(const QString &host, quint16 port)
+void UDPConfiguration::removeHost(const QString& host, quint16 port)
 {
     const QString cleanHost = host.trimmed();
 
     for (qsizetype i = 0; i < _targetHosts.size(); ++i) {
-        const std::shared_ptr<UDPClient> &target = _targetHosts[i];
+        const std::shared_ptr<UDPClient>& target = _targetHosts[i];
         if ((target->hostname == cleanHost) && (target->port == port)) {
             _targetHosts.removeAt(i);
             _updateHostList();
@@ -211,7 +195,7 @@ void UDPConfiguration::removeHost(const QString &host, quint16 port)
     const QHostAddress resolved(_getIpAddress(cleanHost));
     if (!resolved.isNull()) {
         for (qsizetype i = 0; i < _targetHosts.size(); ++i) {
-            const std::shared_ptr<UDPClient> &target = _targetHosts[i];
+            const std::shared_ptr<UDPClient>& target = _targetHosts[i];
             if ((target->address == resolved) && (target->port == port)) {
                 _targetHosts.removeAt(i);
                 _updateHostList();
@@ -226,7 +210,7 @@ void UDPConfiguration::removeHost(const QString &host, quint16 port)
 void UDPConfiguration::_updateHostList()
 {
     _hostList.clear();
-    for (const std::shared_ptr<UDPClient> &target : _targetHosts) {
+    for (const std::shared_ptr<UDPClient>& target : _targetHosts) {
         const QString name = target->hostname.isEmpty() ? target->address.toString() : target->hostname;
         const QString host = name + ":" + QString::number(target->port);
         _hostList.append(host);
@@ -235,9 +219,10 @@ void UDPConfiguration::_updateHostList()
     emit hostListChanged();
 }
 
-void UDPConfiguration::resolveHosts() const
+QStringList UDPConfiguration::resolveHosts() const
 {
-    for (const std::shared_ptr<UDPClient> &target : _targetHosts) {
+    QStringList unresolved;
+    for (const std::shared_ptr<UDPClient>& target : _targetHosts) {
         if (target->hostname.isEmpty()) {
             continue;
         }
@@ -246,12 +231,15 @@ void UDPConfiguration::resolveHosts() const
         if (!ipAdd.isEmpty()) {
             target->address = QHostAddress(ipAdd);
         } else {
-            qCWarning(UDPLinkLog) << "Could not resolve host:" << target->hostname << "port:" << target->port;
+            target->address = QHostAddress();
+            unresolved.append(target->hostname);
         }
     }
+
+    return unresolved;
 }
 
-QString UDPConfiguration::_getIpAddress(const QString &address)
+QString UDPConfiguration::_getIpAddress(const QString& address)
 {
     const QHostAddress host(address);
     if (!host.isNull()) {
@@ -264,7 +252,7 @@ QString UDPConfiguration::_getIpAddress(const QString &address)
     }
 
     const QList<QHostAddress> hostAddresses = info.addresses();
-    for (const QHostAddress &hostAddress : hostAddresses) {
+    for (const QHostAddress& hostAddress : hostAddresses) {
         if (hostAddress.protocol() == QAbstractSocket::NetworkLayerProtocol::IPv4Protocol) {
             return hostAddress.toString();
         }
@@ -277,7 +265,7 @@ QString UDPConfiguration::_getIpAddress(const QString &address)
 
 const QHostAddress UDPWorker::_multicastGroup = QHostAddress(QStringLiteral("224.0.0.1"));
 
-UDPWorker::UDPWorker(const UDPConfiguration *config, QObject *parent)
+UDPWorker::UDPWorker(const UDPConfiguration* config, QObject* parent)
     : QObject(parent)
     , _udpConfig(config)
 {
@@ -293,7 +281,8 @@ UDPWorker::~UDPWorker()
 
 bool UDPWorker::isConnected() const
 {
-    return (_socket && _socket->isValid() && _isConnected);
+    // Called cross-thread from UDPLink; must not touch the thread-affine _socket
+    return _isConnected;
 }
 
 void UDPWorker::setupSocket()
@@ -329,9 +318,7 @@ void UDPWorker::setupSocket()
     if (UDPLinkLog().isDebugEnabled()) {
         // (void) connect(_socket, &QUdpSocket::bytesWritten, this, &UDPWorker::_onSocketBytesWritten);
 
-        (void) QObject::connect(_socket, &QUdpSocket::hostFound, this, []() {
-            qCDebug(UDPLinkLog) << "UDP Host Found";
-        });
+        (void) QObject::connect(_socket, &QUdpSocket::hostFound, this, []() { qCDebug(UDPLinkLog) << "UDP Host Found"; });
     }
 }
 
@@ -344,7 +331,17 @@ void UDPWorker::connectLink()
 
     _errorEmitted = false;
 
-    _udpConfig->resolveHosts();
+    const QStringList unresolvedHosts = _udpConfig->resolveHosts();
+    if (!unresolvedHosts.isEmpty()) {
+        const QString error = tr("Could not resolve host: %1").arg(unresolvedHosts.join(QStringLiteral(", ")));
+        if (_udpConfig->requireResolvedHosts()) {
+            emit errorOccurred(error);
+            _errorEmitted = true;
+            _onSocketDisconnected();
+            return;
+        }
+        qCWarning(UDPLinkLog) << error << "- listening without those targets";
+    }
 
     qCDebug(UDPLinkLog) << "Attempting to bind to port:" << _udpConfig->localPort();
     const bool bindSuccess = _socket->bind(QHostAddress::AnyIPv4, _udpConfig->localPort(), QAbstractSocket::ReuseAddressHint | QAbstractSocket::ShareAddress);
@@ -356,10 +353,7 @@ void UDPWorker::connectLink()
             _errorEmitted = true;
         }
 
-        if (!_udpConfig->isAutoConnect()) {
-            _onSocketDisconnected();
-        }
-
+        _onSocketDisconnected();
         return;
     }
 
@@ -368,7 +362,6 @@ void UDPWorker::connectLink()
     if (!joinSuccess) {
         qCWarning(UDPLinkLog) << "Failed to join multicast group" << _multicastGroup.toString();
     }
-
 }
 
 void UDPWorker::disconnectLink()
@@ -386,7 +379,7 @@ void UDPWorker::disconnectLink()
     _sessionTargets.clear();
 }
 
-void UDPWorker::writeData(const QByteArray &data)
+void UDPWorker::writeData(const QByteArray& data)
 {
     if (!isConnected()) {
         emit errorOccurred(tr("Could Not Send Data - Link is Disconnected!"));
@@ -396,7 +389,7 @@ void UDPWorker::writeData(const QByteArray &data)
     QMutexLocker locker(&_sessionTargetsMutex);
 
     // Send to all manually targeted systems
-    for (const std::shared_ptr<UDPClient> &target : _udpConfig->targetHosts()) {
+    for (const std::shared_ptr<UDPClient>& target : _udpConfig->targetHosts()) {
         if (target->address.isNull()) {
             continue;
         }
@@ -408,7 +401,7 @@ void UDPWorker::writeData(const QByteArray &data)
     }
 
     // Send to all connected systems
-    for (const std::shared_ptr<UDPClient> &target: _sessionTargets) {
+    for (const std::shared_ptr<UDPClient>& target : _sessionTargets) {
         if (_socket->writeDatagram(data, target->address, target->port) < 0) {
             qCWarning(UDPLinkLog) << "Could Not Send Data - Write Failed!";
         }
@@ -505,7 +498,7 @@ void UDPWorker::_onSocketErrorOccurred(QUdpSocket::SocketError error)
 
 /*===========================================================================*/
 
-UDPLink::UDPLink(SharedLinkConfigurationPtr &config, QObject *parent)
+UDPLink::UDPLink(SharedLinkConfigurationPtr& config, QObject* parent)
     : LinkInterface(config, parent)
     , _udpConfig(qobject_cast<const UDPConfiguration*>(config.get()))
     , _worker(new UDPWorker(_udpConfig))
@@ -532,14 +525,15 @@ UDPLink::UDPLink(SharedLinkConfigurationPtr &config, QObject *parent)
 UDPLink::~UDPLink()
 {
     if (isConnected()) {
-        (void) QMetaObject::invokeMethod(_worker, "disconnectLink", Qt::BlockingQueuedConnection);
+        // Queued, not blocking: keeps a wedged worker from hanging the destructor before
+        // _shutdownWorkerThread can bound the wait. If quit() beats the queued call,
+        // ~UDPWorker still disconnects on thread finish.
+        (void) QMetaObject::invokeMethod(_worker, "disconnectLink", Qt::QueuedConnection);
         _onDisconnected();
     }
 
-    _workerThread->quit();
-    if (!_workerThread->wait()) {
-        qCWarning(UDPLinkLog) << "Failed to wait for UDP Thread to close";
-    }
+    // No terminate: it could kill the worker while it holds _sessionTargetsMutex
+    _shutdownWorkerThread(_workerThread, UDPLinkLog(), false /* allowTerminate */);
 
     qCDebug(UDPLinkLog) << this;
 }
@@ -574,18 +568,18 @@ void UDPLink::_onDisconnected()
     }
 }
 
-void UDPLink::_onErrorOccurred(const QString &errorString)
+void UDPLink::_onErrorOccurred(const QString& errorString)
 {
     qCWarning(UDPLinkLog) << "Communication error:" << errorString;
     emit communicationError(tr("UDP Link Error"), tr("Link %1: %2").arg(_udpConfig->name(), errorString));
 }
 
-void UDPLink::_onDataReceived(const QByteArray &data)
+void UDPLink::_onDataReceived(const QByteArray& data)
 {
     emit bytesReceived(this, data);
 }
 
-void UDPLink::_onDataSent(const QByteArray &data)
+void UDPLink::_onDataSent(const QByteArray& data)
 {
     emit bytesSent(this, data);
 }

@@ -1,25 +1,25 @@
 # 조이스틱 설정
 
-_QGroundControl_은 RC 송신기 대신 조이스틱이나 게임패드로 기체를 조종할 수 있습니다.
+_QGroundContro&#x6C;_&#xC740; RC 송신기 대신 조이스틱이나 게임패드로 기체를 조종할 수 있습니다.
 
 :::info
 조이스틱(또는 [가상 썸스틱](../settings_view/virtual_joystick.md))으로 비행하려면 조이스틱 정보가 MAVLink로 전송되기 때문에 기체가 조이스틱에 반응하기 위하여 안정적인 고대역폭 원격 측정 채널이 필요합니다.
 :::
 
 :::info
-조이스틱과 게임패드 지원은 이기종 플랫폼 [SDL2](http://www.libsdl.org/index.php) 라이브러리를 사용하여 활성화됩니다.
+Joystick and Gamepad support is enabled using the cross-platform [SDL2](https://github.com/libsdl-org/SDL/tree/SDL2) library.
 특정 컨트롤러와의 호환성은 SDL에 따라 다릅니다(해당 API에 의해 노출되는 모든 버튼은 _QGroundControl_ UI를 통하여 표시됨).
 [일반적인 조이스틱과 게임패드](#supported-joysticks)들은 호환됩니다.
 :::
 
 :::info
-조이스틱은 보정 프로세스의 마지막 단계로 _활성화_됩니다.
+조이스틱은 보정 프로세스의 마지막 단계로 _활성&#xD654;_&#xB429;니다.
 :::
 
 ## PX4 조이스틱 활성화
 
-To enable Joystick support in PX4 you need to set the parameter [`COM_RC_IN_MODE`](https://docs.px4.io/en/main/advanced_config/parameter_reference.html#COM_RC_IN_MODE) to `1` - _Joystick_.
-이 매개변수가 `0`이면 _조이스틱_이 설정 옵션으로 제공되지 않습니다.
+To enable Joystick support in PX4 you need to set the parameter [`COM_RC_IN_MODE`](https://docs.px4.io/main/en/advanced_config/parameter_reference.html#COM_RC_IN_MODE) to `1` - _Joystick_.
+이 매개변수가 `0`이면 _조이스&#xD2F1;_&#xC774; 설정 옵션으로 제공되지 않습니다.
 
 This is enabled by default for PX4 SITL builds (see the [Parameters](../setup_view/parameters.md) topic for information on how to find and set a particular parameter).
 
@@ -42,7 +42,7 @@ ArduPilot 기체에서 지원됩니다. 매개변수 설정은 필요하지 않�
 
 5. **교정** 탭으로 이동하여 **시작** 버튼을 클릭하여 다음 화면의 지시에 따라 스틱을 교정하고 이동합니다.
 
-   조이스틱은 보정 프로세스의 마지막 단계에서 _활성화_됩니다.
+   조이스틱은 보정 프로세스의 마지막 단계에서 _활성&#xD654;_&#xB429;니다.
 
    ::: warning
    On some controllers the calibration process does not work because of incorrect channel mappings. You can follow [supported joysticks section](#supported-joysticks) for more information.
@@ -50,12 +50,13 @@ ArduPilot 기체에서 지원됩니다. 매개변수 설정은 필요하지 않�
 
 6. 버튼과 스틱이 의도한 대로 작동하는지 테스트하고 **일반** 탭의 축과 버튼 모니터에서 결과를 확인합니다.
 
-7. 각 조이스틱 버튼으로 활성화되는 비행 모드와 차량의 기능을 선택합니다.![조이스틱 설정 - 버튼](../../../assets/setup/joystick_buttons.jpg)
+7. In the **Buttons** tab, select a button number and the flight mode/vehicle function it should activate, then select **Add**.
+   Assigned buttons are listed by button number: change the action directly in the list, or select the trash can icon to remove the assignment.
 
 ## Advanced Options
 
 **고급** 탭에서 몇 가지 추가 옵션을 사용할 수 있습니다.
-이러한 옵션은 특이하고 비정상적인 설정, 감도 증가 및 시끄러운 조이스틱 처리에 유용합니다.
+These options may be useful for specific, unusual setups, for increasing sensibility, and for handling noisy joysticks.
 
 ### 스로틀 옵션
 
@@ -74,6 +75,14 @@ ArduPilot 기체에서 지원됩니다. 매개변수 설정은 필요하지 않�
 슬라이더는 지수 곡선의 곡률을 조정합니다.
 
 엑스포 값이 높을수록 곡선은 중앙에서 더 평평해지고 가장자리에서 더 가파르게 됩니다.
+
+### Raw Joystick Mode
+
+The **Use as raw joystick** setting is only shown for controllers that SDL reports as gamepads.
+When enabled, the device is read through SDL's plain joystick interface so every axis keeps its full range, instead of being squeezed into the standard gamepad layout.
+Turn this on when some axes only show half their range — common for RC transmitters used as USB joysticks, see [Joystick Calibration failures](../troubleshooting/joystick_calibration.md).
+RC transmitters with known USB ids enable it automatically.
+Changing it requires recalibration.
 
 ### 고급 설정
 
@@ -128,24 +137,31 @@ ArduPilot 기체에서 지원됩니다. 매개변수 설정은 필요하지 않�
 
 ##### 리눅스 우분투 설정
 
-컨트롤러가 Linux에서 무선 환경에서 작동하도록 하려면 [jstest-gtk](https://jstest-gtk.gitlab.io/) 및 [ds4drv](https://github.com/chrippa/ds4drv) 유틸리티를 설치하여야 합니다.
+To make the controller work wirelessly under Linux the [jstest-gtk](https://github.com/Grumbel/jstest-gtk) and [ds4drv](https://github.com/chrippa/ds4drv) utilities are needed.
 
 과정은 다음과 같습니다:
 
-1. _QGroundControl_을 실행후, 기체를 연결합니다.
-   ```
+1. _QGroundContro&#x6C;_&#xC744; 실행후, 기체를 연결합니다.
+
+   ```bash
    _jstest-gtk_ 설치: `sudo apt install jstest-gtk`
    ```
+
 2. 매개변수의 검색 및 설정 방법은 [매개변수](../setup_view/parameters.md)를 참고하십시오.
-   ```
+
+   ```bash
    _ds4drv_ 설치: `sudo pip install ds4drv`
    ```
+
 3. ds4drv 실행 `sudo ds4drv`
-   ```
+
+   ```bash
    엑스포
    ```
+
 4. 컨트롤러 LED가 빠르게 깜박이기 시작할 때까지 **공유** 버튼을 누른 다음 **PS** 버튼을 길게 누릅니다.
-   그다음에는 _ds4drv_가 새 기기를 감지하여야 합니다.
+   그다음에는 _ds4dr&#x76;_&#xAC00; 새 기기를 감지하여야 합니다.
+
 5. 마지막으로 _jstest-gtk_ 유틸리티를 실행하여 컨트롤러 설정을 확인합니다.
 
 ### FrSky 타라니스 XD9 플러스
@@ -175,7 +191,7 @@ For another radio, the first command above can be found by using the [jstest sof
 jstest-sdl -l
 ```
 
-**Take care of the channels remapping you need to do between a2, a3 and other if needed**
+Take care of the channels remapping you need to do between a2, a3 and other if needed.
 
 ### 로지텍 게임패드 F310
 
@@ -183,7 +199,7 @@ Logitech Gamepad F310은 MacOS "Sierra"에서 USB를 통해 테스트되었습�
 
 ### 로지텍 익스트림 3D 프로
 
-[Logitech Extreme 3D Pro](http://gaming.logitech.com/en-ch/product/extreme-3d-pro-joystick) 조이스틱은 모든 플랫폼(Linux, Windows, Mac OSX)에서 테스트되었습니다.
+The Logitech Extreme 3D Pro Joystick has been tested on all platforms (Linux, Windows, Mac OSX).
 이것은 또한 비틀 수 있는 단일 스틱 컨트롤러입니다. 주 스틱 축은 피치 및 롤에 사용되는 반면 트위스트 동작은 요에 사용됩니다. 스로틀은 별도의 휠에 매핑됩니다.
 
 ### 로지텍 F710 게임패드
@@ -195,7 +211,7 @@ Logitech Gamepad F310은 MacOS "Sierra"에서 USB를 통해 테스트되었습�
 #### Mac OS Leopard / Lion 설정
 
 F710은 Leopard / Lion에서 감지되지만, 자동으로 설정되지 않습니다.
-작동하는 구성을 얻으려면 F710이 _Rumblepad2_로 인식되어야 합니다.
+작동하는 구성을 얻으려면 F710이 _Rumblepad&#x32;_&#xB85C; 인식되어야 합니다.
 
 먼저 **Apple > 이 Mac에 관하여 > 추가 정보 > 시스템 보고서 > USB**에서 인식 방법을 확인합니다.
 "Logitech Cordless RumblePad 2"로 감지되면 더 이상 수행할 필요는 없습니다.

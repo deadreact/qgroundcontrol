@@ -1,5 +1,4 @@
 import QtQuick
-import QtPositioning
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -7,6 +6,7 @@ import QtQuick.Dialogs
 import QGroundControl
 import QGroundControl.Controls
 import QGroundControl.FactControls
+import QGroundControl.VideoManager
 
 Rectangle {
     id: photoVideoControl
@@ -14,7 +14,7 @@ Rectangle {
     height: mainLayout.height + (_smallMargins * 2)
     color: Qt.rgba(qgcPal.window.r, qgcPal.window.g, qgcPal.window.b, 0.5)
     radius: _margins
-    visible: _camera.capturesVideo || _camera.capturesPhotos || _camera.hasTracking || _camera.hasVideoStream
+    visible: _camera.canRecordVideo || _camera.canTakePhoto || _camera.hasTracking || _camera.hasVideoStream
 
     property real _margins: ScreenTools.defaultFontPixelHeight / 2
     property real _smallMargins: ScreenTools.defaultFontPixelWidth / 2
@@ -25,6 +25,8 @@ Rectangle {
     property bool _cameraInVideoMode: !_cameraInPhotoMode
     property bool _videoCaptureIdle: _camera.captureVideoState === MavlinkCameraControlInterface.CaptureVideoStateIdle
     property bool _photoCaptureIdle: _camera.capturePhotosState === MavlinkCameraControlInterface.CapturePhotosStateIdle
+    // The thermal stream on display may belong to another camera of the vehicle than the current one.
+    property bool _thermalShown: QGroundControl.videoManager.hasThermal
 
     QGCPalette { id: qgcPal; colorGroupEnabled: enabled }
 
@@ -49,6 +51,7 @@ Rectangle {
             }
 
             QGCSlider {
+                objectName: "photoVideoControl_zoomSlider"
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillHeight: true
                 orientation: Qt.Vertical
@@ -56,7 +59,7 @@ Rectangle {
                 from: 0
                 value: _camera.zoomLevel
                 live: true
-                onValueChanged: _camera.zoomLevel = value
+                onMoved: _camera.zoomLevel = value
             }
         }
 
@@ -67,7 +70,7 @@ Rectangle {
             QGCLabel {
                 Layout.alignment: Qt.AlignHCenter
                 text: _camera.modelName
-                visible: _cameraManager.cameras.length > 1
+                visible: _cameraManager.cameras.count > 1
             }
 
             // Photo/Video Mode Selector
@@ -75,7 +78,8 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 width: ScreenTools.defaultFontPixelWidth * 10
                 height: width / 2
-                color: qgcPal.windowShadeLight
+                color: qgcPal.windowCard
+                border.color: qgcPal.borderSubtle
                 radius: height * 0.5
                 visible: _camera.hasModes
 
@@ -84,10 +88,10 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.height
                     height: parent.height
-                    color: _cameraInVideoMode ? qgcPal.window : qgcPal.windowShadeLight
+                    color: _cameraInVideoMode ? qgcPal.window : qgcPal.windowCard
                     radius: height * 0.5
                     anchors.left: parent.left
-                    border.color: qgcPal.text
+                    border.color: qgcPal.textPrimary
                     border.width: _cameraInPhotoMode ? 0 : 1
 
                     QGCColoredImage {
@@ -97,7 +101,7 @@ Rectangle {
                         source: "/qmlimages/camera_video.svg"
                         fillMode: Image.PreserveAspectFit
                         sourceSize.height: height
-                        color: _cameraInVideoMode ? qgcPal.colorGreen : qgcPal.text
+                        color: _cameraInVideoMode ? qgcPal.colorGreen : qgcPal.textPrimary
 
                         MouseArea {
                             anchors.fill: parent
@@ -112,10 +116,10 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.height
                     height: parent.height
-                    color: _cameraInPhotoMode ? qgcPal.window : qgcPal.windowShadeLight
+                    color: _cameraInPhotoMode ? qgcPal.window : qgcPal.windowCard
                     radius: height * 0.5
                     anchors.right: parent.right
-                    border.color: qgcPal.text
+                    border.color: qgcPal.textPrimary
                     border.width: _cameraInPhotoMode ? 1 : 0
 
                     QGCColoredImage {
@@ -125,7 +129,7 @@ Rectangle {
                         source: "/qmlimages/camera_photo.svg"
                         fillMode: Image.PreserveAspectFit
                         sourceSize.height: height
-                        color: _cameraInPhotoMode ? qgcPal.colorGreen : qgcPal.text
+                        color: _cameraInPhotoMode ? qgcPal.colorGreen : qgcPal.textPrimary
 
                         MouseArea {
                             anchors.fill: parent
@@ -144,13 +148,13 @@ Rectangle {
                 Rectangle {
                     id: videoCaptureButton
                     Layout.alignment: Qt.AlignHCenter
-                    color: videoCaptureButtonPalette.button
+                    color: videoCaptureButtonPalette.windowCard
                     width: ScreenTools.defaultFontPixelWidth * 6
                     height: width
                     radius: width * 0.5
                     border.width: 1
-                    border.color: videoCaptureButtonPalette.buttonBorder
-                    visible: (_camera.hasModes && _cameraInVideoMode) || (!_camera.hasModes && _camera.capturesVideo)
+                    border.color: videoCaptureButtonPalette.textSecondary
+                    visible: (_camera.hasModes && _cameraInVideoMode) || (!_camera.hasModes && _camera.canRecordVideo)
                     enabled: _camera.captureVideoState !== MavlinkCameraControlInterface.CaptureVideoStateDisabled
 
                     QGCPalette { id: videoCaptureButtonPalette; colorGroupEnabled: videoCaptureButton.enabled }
@@ -158,7 +162,7 @@ Rectangle {
                     Rectangle {
                         anchors.centerIn: parent
                         anchors.alignWhenCentered: false // Prevents anchors.centerIn from snapping to integer coordinates, which can throw off centering.
-                        color: videoCaptureButtonPalette.buttonBorder
+                        color: videoCaptureButtonPalette.textSecondary
                         width: parent.width * 0.75
                         height: width
                         radius: width * 0.5
@@ -172,7 +176,7 @@ Rectangle {
                         radius: _isCapturing ? ScreenTools.defaultFontPixelWidth * 0.5 : width * 0.5
                         color: videoCaptureButtonPalette.videoCaptureButtonColor
                         border.width: 1
-                        border.color: videoCaptureButtonPalette.buttonBorder
+                        border.color: videoCaptureButtonPalette.textSecondary
 
                         property bool _isCapturing: _camera.captureVideoState === MavlinkCameraControlInterface.CaptureVideoStateCapturing
                     }
@@ -219,14 +223,15 @@ Rectangle {
                 // Take Photo button
                 Rectangle {
                     id: photoCaptureButton
+                    objectName: "photoVideoControl_photoCaptureButton"
                     Layout.alignment: Qt.AlignHCenter
-                    color: photoCaptureButtonPalette.button
+                    color: photoCaptureButtonPalette.windowCard
                     width: ScreenTools.defaultFontPixelWidth * 6
                     height: width
                     radius: width * 0.5
                     border.width: 1
-                    border.color: photoCaptureButtonPalette.buttonBorder
-                    visible: (_camera.hasModes && _cameraInPhotoMode) || (!_camera.hasModes && (_camera.hasVideoStream || _camera.capturesPhotos))
+                    border.color: photoCaptureButtonPalette.textSecondary
+                    visible: (_camera.hasModes && _cameraInPhotoMode) || (!_camera.hasModes && (_camera.hasVideoStream || _camera.canTakePhoto))
                     enabled: _camera.capturePhotosState !== MavlinkCameraControlInterface.CapturePhotosStateDisabled
 
                     QGCPalette { id: photoCaptureButtonPalette; colorGroupEnabled: photoCaptureButton.enabled }
@@ -234,7 +239,7 @@ Rectangle {
                     Rectangle {
                         anchors.centerIn: parent
                         anchors.alignWhenCentered: false // Prevents anchors.centerIn from snapping to integer coordinates, which can throw off centering.
-                        color: photoCaptureButtonPalette.buttonBorder
+                        color: photoCaptureButtonPalette.textSecondary
                         width: parent.width * 0.75
                         height: width
                         radius: width * 0.5
@@ -248,7 +253,7 @@ Rectangle {
                         radius: _isCapturing ? ScreenTools.defaultFontPixelWidth * 0.5 : width * 0.5
                         color: photoCaptureButtonPalette.photoCaptureButtonColor
                         border.width: 1
-                        border.color: photoCaptureButtonPalette.buttonBorder
+                        border.color: photoCaptureButtonPalette.textSecondary
 
                         property bool _isCapturing: _camera.capturePhotosState === MavlinkCameraControlInterface.CapturePhotosStateCapturingSinglePhoto ||
                                                         _camera.capturePhotosState === MavlinkCameraControlInterface.CapturePhotosStateCapturingMultiplePhotos
@@ -295,24 +300,28 @@ Rectangle {
 
             //-- Status Information
             ColumnLayout {
+                id: statusInfo
+
+                // Not the labels' own visible: under a hidden parent it reads false, and the column would stay hidden.
+                readonly property bool _storageReady: _camera.storageStatus === MavlinkCameraControlInterface.STORAGE_READY
+                readonly property bool _batteryReported: _camera.batteryRemaining >= 0
+
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 0
-                visible: storageStatus.visible || batteryStatus.visible
+                visible: _storageReady || _batteryReported
 
                 QGCLabel {
-                    id: storageStatus
                     Layout.alignment: Qt.AlignHCenter
                     text: qsTr("Free: ") + _camera.storageFreeStr
                     font.pointSize: ScreenTools.defaultFontPointSize
-                    visible: _camera.storageStatus === MavlinkCameraControlInterface.STORAGE_READY
+                    visible: statusInfo._storageReady
                 }
 
                 QGCLabel {
-                    id: batteryStatus
                     Layout.alignment: Qt.AlignHCenter
                     text: qsTr("Battery: ") + _camera.batteryRemainingStr
                     font.pointSize: ScreenTools.defaultFontPointSize
-                    visible: _camera.batteryRemaining >= 0
+                    visible: statusInfo._batteryReported
                 }
             }
 
@@ -324,10 +333,10 @@ Rectangle {
 
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
-                    color: _camera.trackingEnabled ? qgcPal.colorRed : qgcPal.windowShadeLight
+                    color: _camera.trackingEnabled ? qgcPal.colorRed : qgcPal.windowCard
                     Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 6
                     Layout.preferredHeight: Layout.preferredWidth
-                    border.color: qgcPal.buttonText
+                    border.color: qgcPal.textPrimary
                     border.width: 3
 
                     QGCColoredImage {
@@ -337,7 +346,7 @@ Rectangle {
                         source: "/qmlimages/TrackingIcon.svg"
                         fillMode: Image.PreserveAspectFit
                         sourceSize.height: height
-                        color: qgcPal.text
+                        color: qgcPal.textPrimary
 
                         MouseArea {
                             anchors.fill: parent
@@ -365,7 +374,7 @@ Rectangle {
                 Layout.preferredHeight: ScreenTools.defaultFontPixelHeight * 1.5
                 Layout.preferredWidth: Layout.preferredHeight
                 sourceSize.height: Layout.preferredHeight
-                color: qgcPal.text
+                color: qgcPal.textPrimary
                 fillMode: Image.PreserveAspectFit
 
                 QGCMouseArea {
@@ -391,7 +400,6 @@ Rectangle {
                 property bool _multipleMavlinkCameras: _cameraManager.cameras.count > 1
                 property bool _multipleMavlinkCameraStreams: _camera.streamLabels.length > 1
                 property bool _cameraStorageSupported: _camera.storageStatus !== MavlinkCameraControlInterface.STORAGE_NOT_SUPPORTED
-                property var _videoSettings: QGroundControl.settingsManager.videoSettings
 
                 ColumnLayout {
                     spacing: _margins
@@ -401,7 +409,7 @@ Rectangle {
                         flow: GridLayout.TopToBottom
                         rows: dynamicRows + _camera.activeSettings.length
 
-                        property int dynamicRows: 10
+                        property int dynamicRows: 8
 
                         // First column
                         QGCLabel {
@@ -418,13 +426,13 @@ Rectangle {
 
                         QGCLabel {
                             text: qsTr("Thermal View Mode")
-                            visible: _camera.thermalStreamInstance
+                            visible: _thermalShown
                             onVisibleChanged: gridLayout.dynamicRows += visible ? 1 : -1
                         }
 
                         QGCLabel {
                             text: qsTr("Blend Opacity")
-                            visible: _camera.thermalStreamInstance && _camera.thermalMode === MavlinkCameraControlInterface.THERMAL_BLEND
+                            visible: _thermalShown && _camera.thermalMode === MavlinkCameraControlInterface.THERMAL_BLEND
                             onVisibleChanged: gridLayout.dynamicRows += visible ? 1 : -1
                         }
 
@@ -439,25 +447,13 @@ Rectangle {
 
                         QGCLabel {
                             text: qsTr("Photo Mode")
-                            visible: _camera.capturesPhotos
+                            visible: _camera.canTakePhoto
                             onVisibleChanged: gridLayout.dynamicRows += visible ? 1 : -1
                         }
 
                         QGCLabel {
                             text: qsTr("Photo Interval (seconds)")
-                            visible: _camera.capturesPhotos && _camera.photoCaptureMode === MavlinkCameraControlInterface.PHOTO_CAPTURE_TIMELAPSE
-                            onVisibleChanged: gridLayout.dynamicRows += visible ? 1 : -1
-                        }
-
-                        QGCLabel {
-                            text: qsTr("Video Grid Lines")
-                            visible: _camera.hasVideoStream
-                            onVisibleChanged: gridLayout.dynamicRows += visible ? 1 : -1
-                        }
-
-                        QGCLabel {
-                            text: qsTr("Video Screen Fit")
-                            visible: _camera.hasVideoStream
+                            visible: _camera.canTakePhoto && _camera.photoCaptureMode === MavlinkCameraControlInterface.PHOTO_CAPTURE_TIMELAPSE
                             onVisibleChanged: gridLayout.dynamicRows += visible ? 1 : -1
                         }
 
@@ -496,7 +492,7 @@ Rectangle {
                             sizeToContents: true
                             model: [ qsTr("Off"), qsTr("Blend"), qsTr("Full"), qsTr("Picture In Picture") ]
                             currentIndex: _camera.thermalMode
-                            visible: _camera.thermalStreamInstance
+                            visible: _thermalShown
                             onActivated: (index) => { _camera.thermalMode = index }
                         }
 
@@ -506,7 +502,7 @@ Rectangle {
                             from: 0
                             value: _camera.thermalOpacity
                             live: true
-                            visible: _camera.thermalStreamInstance && _camera.thermalMode === MavlinkCameraControlInterface.THERMAL_BLEND
+                            visible: _thermalShown && _camera.thermalMode === MavlinkCameraControlInterface.THERMAL_BLEND
                             onValueChanged: _camera.thermalOpacity = value
                         }
 
@@ -575,7 +571,7 @@ Rectangle {
                             sizeToContents: true
                             model: [ qsTr("Single"), qsTr("Time Lapse") ]
                             currentIndex: _camera.photoCaptureMode
-                            visible: _camera.capturesPhotos
+                            visible: _camera.canTakePhoto
                             onActivated: (index) => { _camera.photoCaptureMode = index }
                         }
 
@@ -587,22 +583,8 @@ Rectangle {
                             value: _camera.photoLapse
                             displayValue: true
                             live: true
-                            visible: _camera.capturesPhotos && _camera.photoCaptureMode === MavlinkCameraControlInterface.PHOTO_CAPTURE_TIMELAPSE
+                            visible: _camera.canTakePhoto && _camera.photoCaptureMode === MavlinkCameraControlInterface.PHOTO_CAPTURE_TIMELAPSE
                             onValueChanged: _camera.photoLapse = value
-                        }
-
-                        QGCCheckBoxSlider {
-                            checked: _videoSettings.gridLines.rawValue
-                            visible: _camera.hasVideoStream
-                            onClicked: _videoSettings.gridLines.rawValue = checked ? 1 : 0
-                        }
-
-                        FactComboBox {
-                            Layout.fillWidth: true
-                            sizeToContents: true
-                            fact: _videoSettings.videoFit
-                            indexModel: false
-                            visible: _camera.hasVideoStream
                         }
 
                         QGCButton {
@@ -653,6 +635,10 @@ Rectangle {
                                 }
                             }
                         }
+                    }
+
+                    VideoDisplaySettingsGroup {
+                        visible: _camera.hasVideoStream
                     }
                 }
             }

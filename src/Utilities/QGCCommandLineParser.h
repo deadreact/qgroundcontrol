@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <utility>
 
 #include <QtCore/QCommandLineParser>
 #include <QtCore/QStringList>
@@ -14,7 +15,8 @@ namespace QGCCommandLineParser {
 /// command-line options are only available in QGC_UNITTEST_BUILD.
 struct CommandLineParseResult
 {
-    enum class Status {
+    enum class Status
+    {
         Ok,
         Error,
         VersionRequested,
@@ -31,7 +33,7 @@ struct CommandLineParseResult
     QStringList unknownOptions;
 
     // --- Core options ---
-    std::optional<quint8> systemId;
+    std::optional<quint32> systemId;
     bool clearSettingsOptions = false;
     bool clearCache = false;
     std::optional<QString> loggingOptions;
@@ -44,6 +46,8 @@ struct CommandLineParseResult
     bool stressUnitTests = false;
     uint stressUnitTestsCount = 0;
     std::optional<QString> unitTestOutput;  ///< Output file for test results (JUnit XML)
+    uint unitTestShardIndex = 0;            ///< 1-based shard of the test's functions to run (0 = all functions)
+    uint unitTestShardCount = 0;            ///< Number of shards the test's functions are split into
     std::optional<QString> labelFilter;     ///< Filter tests by label (comma-separated)
     bool listTests = false;                 ///< List available tests and exit
     bool onscreen = false;                  ///< Show test windows on screen (skip offscreen override)
@@ -53,7 +57,7 @@ struct CommandLineParseResult
     bool allowMultiple = false;
 
     // --- Graphics options ---
-    bool useSwRast = false;         ///< Windows/macOS: Force software OpenGL
+    bool useSwRast = false;            ///< Windows/macOS: Force software rendering
     bool quietWindowsAsserts = false;  ///< Windows only: Disable assert dialogs
 };
 
@@ -75,12 +79,13 @@ CommandLineParseResult parse(int argc, char* argv[]);
 std::optional<int> handleParseResult(const CommandLineParseResult& result);
 
 /// @brief Application execution mode
-enum class AppMode {
-    Gui,        ///< Normal GUI application
-    BootTest,   ///< Initialize and exit (for CI validation)
+enum class AppMode
+{
+    Gui,       ///< Normal GUI application
+    BootTest,  ///< Initialize and exit (for CI validation)
 #ifdef QGC_UNITTEST_BUILD
-    Test,       ///< Run unit tests
-    ListTests   ///< List available tests and exit
+    Test,      ///< Run unit tests
+    ListTests  ///< List available tests and exit
 #endif
 };
 
@@ -89,8 +94,16 @@ enum class AppMode {
 /// @return The mode the application should run in
 AppMode determineAppMode(const CommandLineParseResult& args);
 
+/// @brief Validate a --system-id value
+/// @return The MAVLink system id (1-4294967295), or std::nullopt if the value is invalid
+std::optional<quint32> parseSystemId(const QString& value);
+
+/// @brief Validate a --unittest-shard value of the form <index>/<count>
+/// @return The 1-based shard index and shard count, or std::nullopt unless 1 <= index <= count
+std::optional<std::pair<uint, uint>> parseUnitTestShard(const QString& value);
+
 #ifdef QGC_UNITTEST_BUILD
-QStringList normalizeArgs(const QStringList &args);
+QStringList normalizeArgs(const QStringList& args);
 
 /// @brief Developer helper: Override argc/argv for debugging specific tests.
 ///
@@ -100,4 +113,4 @@ QStringList normalizeArgs(const QStringList &args);
 void overrideCommandLine(int& argc, char**& argv);
 #endif
 
-} // namespace QGCCommandLineParser
+}  // namespace QGCCommandLineParser

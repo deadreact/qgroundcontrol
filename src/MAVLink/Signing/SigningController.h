@@ -1,11 +1,12 @@
 #pragma once
 
+#include <chrono>
+#include <optional>
+
 #include <QtCore/QMutex>
 #include <QtCore/QObject>
 #include <QtCore/QString>
 #include <QtCore/QTimer>
-#include <chrono>
-#include <optional>
 
 #include "EdgeTriggeredCounter.h"
 #include "MAVLinkMessageType.h"
@@ -23,7 +24,9 @@ public:
     using FailReason = SigningFailure::Reason;
     using State = SigningStatus::State;
 
+    // clang-format off
     Q_PROPERTY(State state READ state NOTIFY stateChanged)
+    // clang-format on
 
     explicit SigningController(mavlink_channel_t channel, QObject* parent = nullptr);
     ~SigningController() override;
@@ -36,11 +39,10 @@ public:
     QString statusText() const;
 
     /// Begin pending-enable. Caller must send SETUP_SIGNING only on nullopt; outcome arrives via signingConfirmed/signingFailed.
-    [[nodiscard]] std::optional<SigningFailure> tryBeginEnable(uint8_t expectedSysId, const QString& keyName,
-                                                               const MAVLinkSigning::SigningKey& keyBytes);
+    [[nodiscard]] std::optional<SigningFailure> tryBeginEnable(quint32 expectedSysId, const QString& keyName, const MAVLinkSigning::SigningKey& keyBytes);
 
     /// Atomic check-and-commit for disable; same contract as tryBeginEnable.
-    [[nodiscard]] std::optional<SigningFailure> tryBeginDisable(uint8_t expectedSysId);
+    [[nodiscard]] std::optional<SigningFailure> tryBeginDisable(quint32 expectedSysId);
 
     /// Abort any in-flight operation. Emits signingFailed if pending. No-op if Idle.
     /// `detail` overrides the default ("primary link changed before vehicle confirmation").
@@ -49,8 +51,7 @@ public:
     bool clearSigning();
 
     /// Bypasses the FSM; used by tests and auto-detect. Non-empty keyNameHint seeds the persisted timestamp.
-    bool initSigningImmediate(QByteArrayView key, MAVLinkSigning::UnsignedAcceptancePolicy policy,
-                              const QString& keyNameHint = {});
+    bool initSigningImmediate(QByteArrayView key, MAVLinkSigning::UnsignedAcceptancePolicy policy, const QString& keyNameHint = {});
 
     const SigningChannel& channel() const { return _channel; }
 
@@ -94,7 +95,7 @@ private:
     struct PendingOp
     {
         OpKind kind = OpKind::None;
-        uint8_t expectedSysId = 0;
+        quint32 expectedSysId = 0;
         QString keyName;
         MAVLinkSigning::SigningKey keyBytes{};
         bool unsignedSeen = false;
@@ -130,11 +131,7 @@ private:
     QGC::EdgeTriggeredCounter<uint8_t> _badSigBurst{kBadSignatureAlertThreshold};
 
     static constexpr auto kTimeout = std::chrono::seconds(5);
-    static std::chrono::milliseconds _effectiveTimeout()
-    {
-        return _timeoutOverride > std::chrono::milliseconds::zero() ? _timeoutOverride
-                                                                    : std::chrono::milliseconds(kTimeout);
-    }
+    static std::chrono::milliseconds _effectiveTimeout() { return _timeoutOverride > std::chrono::milliseconds::zero() ? _timeoutOverride : std::chrono::milliseconds(kTimeout); }
     static inline std::chrono::milliseconds _timeoutOverride{0};
     /// Refresh interval well under MAVLINK_SIGNING_TIMESTAMP_LIMIT (6s default) on the receiver side.
     static constexpr auto kWallClockRefreshInterval = std::chrono::seconds(1);

@@ -26,13 +26,18 @@ private slots:
     void _testPathChanges();
     void _testItemGeneration();
     void _testItemCount();
+    void _testCameraShots();
     void _testMaxTransectCount();
+    void _testClosedAndCrossingCorridors();
+    void _testNoTransects();
+    void _testEntryPointCameraTriggers();
+    void _testZeroWidthCorridor();
+    void _testVisualTransectIndices();
 
 private:
     void _waitForReadyForSave();
     QList<MAV_CMD> _createExpectedCommands(bool hasTurnaround, bool useConditionGate);
-    void _testItemGenerationWorker(bool imagesInTurnaround, bool hasTurnaround, bool useConditionGate,
-                                   const QList<MAV_CMD>& expectedCommands);
+    void _testItemGenerationWorker(bool imagesInTurnaround, bool hasTurnaround, bool useConditionGate, const QList<MAV_CMD>& expectedCommands);
 
     std::unique_ptr<MultiSignalSpy> _multiSpyCorridorPolygon;
     CorridorScanComplexItem* _corridorItem = nullptr;

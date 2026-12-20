@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
@@ -65,7 +64,7 @@ ColumnLayout {
                 }
             }
         }
-        title: "Position"
+        title: qsTr("Position")
         tuningMode: Vehicle.ModeVelocityAndPosition
         unit: "m"
         axis: [ horizontal, vertical ]

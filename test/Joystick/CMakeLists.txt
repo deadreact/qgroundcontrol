@@ -3,10 +3,13 @@
 # Tests for joystick functionality using SDL virtual joysticks
 # ============================================================================
 
-target_sources(${CMAKE_PROJECT_NAME}
+target_sources(
+    QGCUnitTests
     PRIVATE
         JoystickTest.cc
         JoystickTest.h
+        JoystickConfigControllerTest.cc
+        JoystickConfigControllerTest.h
         JoystickManagerTest.cc
         JoystickManagerTest.h
         MockJoystick.cc
@@ -17,9 +20,10 @@ target_sources(${CMAKE_PROJECT_NAME}
         SDLTest.h
 )
 
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(QGCUnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_qgc_test(JoystickTest LABELS Unit Joystick RESOURCE_LOCK Joystick)
+add_qgc_test(JoystickConfigControllerTest LABELS Integration Joystick RESOURCE_LOCK Joystick)
 add_qgc_test(JoystickManagerTest LABELS Unit Joystick RESOURCE_LOCK Joystick TIMEOUT ${QGC_TEST_TIMEOUT_EXTENDED})
 add_qgc_test(MockJoystickTest LABELS Unit Joystick RESOURCE_LOCK Joystick)
 add_qgc_test(SDLTest LABELS Unit Joystick RESOURCE_LOCK Joystick)

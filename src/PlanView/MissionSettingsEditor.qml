@@ -1,17 +1,15 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
 import QGroundControl.Controls
-import QGroundControl.FactControls
 
 // Editor for Initial Camera Settings (mission item 0)
 Rectangle {
     id: root
     width: availableWidth
     height: valuesColumn.height + (_margin * 2)
-    color: qgcPal.windowShadeDark
+    color: qgcPal.windowPanel
     radius: ScreenTools.defaultBorderRadius
 
     required property var missionItem

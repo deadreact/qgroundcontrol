@@ -1,16 +1,24 @@
 #include "LinkInterface.h"
-#include "MAVLinkLib.h"
-#include "LinkManager.h"
+
+#include <QtCore/QThread>
+#include <QtQml/QQmlEngine>
+
 #include "AppMessages.h"
+#include "LinkManager.h"
+#include "MAVLinkLib.h"
 #include "QGCApplication.h"
 #include "QGCLoggingCategory.h"
 #include "SigningController.h"
 
-#include <QtQml/QQmlEngine>
-
 QGC_LOGGING_CATEGORY(LinkInterfaceLog, "Comms.LinkInterface")
 
-LinkInterface::LinkInterface(SharedLinkConfigurationPtr &config, QObject *parent)
+namespace {
+
+constexpr int WORKER_SHUTDOWN_TIMEOUT_MS = 3000;
+
+}
+
+LinkInterface::LinkInterface(SharedLinkConfigurationPtr& config, QObject* parent)
     : QObject(parent)
     , _config(config)
 {
@@ -24,6 +32,52 @@ LinkInterface::~LinkInterface()
     }
 
     _config.reset();
+}
+
+void LinkInterface::_shutdownWorkerThread(QThread* thread, const QLoggingCategory& category, bool allowTerminate)
+{
+    if (!thread) {
+        return;
+    }
+
+    // Self-shutdown: wait() would fail and terminate() would kill the calling thread mid-destructor
+    if (thread->isCurrentThread()) {
+        qCCritical(category) << "Shutdown called from worker thread itself, orphaning";
+        thread->quit();
+        _orphanWorkerThread(thread);
+        return;
+    }
+
+    thread->quit();
+    if (thread->wait(WORKER_SHUTDOWN_TIMEOUT_MS)) {
+        return;
+    }
+
+    if (allowTerminate) {
+        qCWarning(category) << "Worker thread did not stop within timeout, terminating";
+        thread->terminate();
+        if (thread->wait(WORKER_SHUTDOWN_TIMEOUT_MS)) {
+            return;
+        }
+    }
+
+    // Orphan the running thread — leaking it beats the ~QThread abort in deleteChildren()
+    qCCritical(category) << "Worker thread could not be stopped, leaking it to avoid abort";
+    _orphanWorkerThread(thread);
+}
+
+void LinkInterface::_orphanWorkerThread(QThread* thread)
+{
+    thread->setParent(nullptr);
+
+    // Workers hold raw pointers into the configuration: keep it alive until the thread
+    // finishes so a stalled worker that resumes can't dereference a destroyed config.
+    (void) QObject::connect(thread, &QThread::finished, thread, [config = _config]() { Q_UNUSED(config); });
+
+    // Self-heal if the thread eventually exits: deleting the thread destroys the
+    // connection above, releasing the config. At app exit there is no main loop to
+    // deliver this, so both leak — the intended last-resort behavior.
+    (void) QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
 }
 
 uint8_t LinkInterface::mavlinkChannel() const
@@ -42,8 +96,6 @@ bool LinkInterface::mavlinkChannelIsSet() const
 
 bool LinkInterface::_allocateMavlinkChannel()
 {
-    Q_ASSERT(!mavlinkChannelIsSet());
-
     if (mavlinkChannelIsSet()) {
         qCWarning(LinkInterfaceLog) << "already have" << _mavlinkChannel;
         return true;
@@ -58,13 +110,12 @@ bool LinkInterface::_allocateMavlinkChannel()
 
     qCDebug(LinkInterfaceLog) << "_allocateMavlinkChannel" << _mavlinkChannel;
 
-    mavlink_set_proto_version(_mavlinkChannel, MAVLINK_VERSION); // We only support v2 protcol
+    mavlink_set_proto_version(_mavlinkChannel, MAVLINK_VERSION);  // We only support v2 protcol
 
     _signingController = std::make_unique<SigningController>(static_cast<mavlink_channel_t>(_mavlinkChannel));
     _signingController->clearSigning();
 
-    qCDebug(LinkInterfaceLog) << "SigningController created for channel" << _mavlinkChannel
-                              << (isSecureConnection() ? "(secure)" : "(will auto-detect)");
+    qCDebug(LinkInterfaceLog) << "SigningController created for channel" << _mavlinkChannel << (isSecureConnection() ? "(secure)" : "(will auto-detect)");
 
     return true;
 }
@@ -90,13 +141,13 @@ void LinkInterface::_freeMavlinkChannel()
     _mavlinkChannel = LinkManager::invalidMavlinkChannel();
 }
 
-void LinkInterface::writeBytesThreadSafe(const char *bytes, int length)
+void LinkInterface::writeBytesThreadSafe(const char* bytes, int length)
 {
     const QByteArray data(bytes, length);
     (void) QMetaObject::invokeMethod(this, "_writeBytes", Qt::AutoConnection, data);
 }
 
-void LinkInterface::sendMessageThreadSafe(mavlink_message_t &message)
+void LinkInterface::sendMessageThreadSafe(mavlink_message_t& message)
 {
     // Re-sign with a current timestamp; the cached-resend path (Vehicle::sendMessageMultiple) otherwise ships frozen
     // signed bytes whose timestamp drifts behind wall clock and gets OLD_TIMESTAMP-rejected. No-op when signing is
@@ -107,7 +158,7 @@ void LinkInterface::sendMessageThreadSafe(mavlink_message_t &message)
 
     uint8_t buffer[MAVLINK_MAX_PACKET_LEN];
     const int len = mavlink_msg_to_send_buffer(buffer, &message);
-    writeBytesThreadSafe(reinterpret_cast<const char *>(buffer), len);
+    writeBytesThreadSafe(reinterpret_cast<const char*>(buffer), len);
 }
 
 void LinkInterface::removeVehicleReference()
@@ -127,6 +178,14 @@ void LinkInterface::_connectionRemoved()
         disconnect();
     } else {
         // If there are still vehicles on this link we allow communication lost to trigger and don't automatically disconect until all the vehicles go away
+    }
+}
+
+void LinkInterface::reportRadioStatusReceived()
+{
+    if (!_radioStatusSeen) {
+        _radioStatusSeen = true;
+        qCDebug(LinkInterfaceLog) << "RADIO_STATUS seen, treating link as radio link:" << _config->name();
     }
 }
 
@@ -150,9 +209,11 @@ void LinkInterface::reportMavlinkV1Traffic()
     const SharedLinkConfigurationPtr linkConfig = linkConfiguration();
     const QString linkName = linkConfig ? linkConfig->name() : QStringLiteral("unknown");
     qCWarning(LinkInterfaceLog) << "MAVLink v1 traffic detected on link" << linkName;
-    const QString message = tr("MAVLink v1 traffic detected on link '%1'. "
-                               "%2 only supports MAVLink v2. "
-                               "Please ensure your vehicle is configured to use MAVLink v2.")
-                                .arg(linkName).arg(qgcApp()->applicationName());
+    const QString message =
+        tr("MAVLink v1 traffic detected on link '%1'. "
+           "%2 only supports MAVLink v2. "
+           "Please ensure your vehicle is configured to use MAVLink v2.")
+            .arg(linkName)
+            .arg(qgcApp()->applicationName());
     QGC::showAppMessage(message);
 }

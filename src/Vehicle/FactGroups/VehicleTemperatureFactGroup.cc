@@ -1,7 +1,9 @@
 #include "VehicleTemperatureFactGroup.h"
+
+#include "MAVLinkLib.h"
 #include "Vehicle.h"
 
-VehicleTemperatureFactGroup::VehicleTemperatureFactGroup(QObject *parent)
+VehicleTemperatureFactGroup::VehicleTemperatureFactGroup(QObject* parent)
     : FactGroup(1000, QStringLiteral(":/json/Vehicle/TemperatureFact.json"), parent)
 {
     _addFact(&_temperature1Fact);
@@ -13,7 +15,7 @@ VehicleTemperatureFactGroup::VehicleTemperatureFactGroup(QObject *parent)
     _temperature3Fact.setRawValue(qQNaN());
 }
 
-void VehicleTemperatureFactGroup::handleMessage(Vehicle *vehicle, const mavlink_message_t &message)
+void VehicleTemperatureFactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& message)
 {
     Q_UNUSED(vehicle);
 
@@ -38,7 +40,7 @@ void VehicleTemperatureFactGroup::handleMessage(Vehicle *vehicle, const mavlink_
     }
 }
 
-void VehicleTemperatureFactGroup::_handleHighLatency(const mavlink_message_t &message)
+void VehicleTemperatureFactGroup::_handleHighLatency(const mavlink_message_t& message)
 {
     mavlink_high_latency_t highLatency{};
     mavlink_msg_high_latency_decode(&message, &highLatency);
@@ -48,7 +50,7 @@ void VehicleTemperatureFactGroup::_handleHighLatency(const mavlink_message_t &me
     _setTelemetryAvailable(true);
 }
 
-void VehicleTemperatureFactGroup::_handleHighLatency2(const mavlink_message_t &message)
+void VehicleTemperatureFactGroup::_handleHighLatency2(const mavlink_message_t& message)
 {
     mavlink_high_latency2_t highLatency2{};
     mavlink_msg_high_latency2_decode(&message, &highLatency2);
@@ -58,7 +60,7 @@ void VehicleTemperatureFactGroup::_handleHighLatency2(const mavlink_message_t &m
     _setTelemetryAvailable(true);
 }
 
-void VehicleTemperatureFactGroup::_handleScaledPressure(const mavlink_message_t &message)
+void VehicleTemperatureFactGroup::_handleScaledPressure(const mavlink_message_t& message)
 {
     mavlink_scaled_pressure_t pressure{};
     mavlink_msg_scaled_pressure_decode(&message, &pressure);
@@ -68,7 +70,7 @@ void VehicleTemperatureFactGroup::_handleScaledPressure(const mavlink_message_t 
     _setTelemetryAvailable(true);
 }
 
-void VehicleTemperatureFactGroup::_handleScaledPressure2(const mavlink_message_t &message)
+void VehicleTemperatureFactGroup::_handleScaledPressure2(const mavlink_message_t& message)
 {
     mavlink_scaled_pressure2_t pressure{};
     mavlink_msg_scaled_pressure2_decode(&message, &pressure);
@@ -78,7 +80,7 @@ void VehicleTemperatureFactGroup::_handleScaledPressure2(const mavlink_message_t
     _setTelemetryAvailable(true);
 }
 
-void VehicleTemperatureFactGroup::_handleScaledPressure3(const mavlink_message_t &message)
+void VehicleTemperatureFactGroup::_handleScaledPressure3(const mavlink_message_t& message)
 {
     mavlink_scaled_pressure3_t pressure{};
     mavlink_msg_scaled_pressure3_decode(&message, &pressure);

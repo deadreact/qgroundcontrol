@@ -2,61 +2,71 @@ name: CI Scripts
 
 on:
   pull_request:
-    paths:
-      - '.github/scripts/**'
-      - '.github/actions/**'
-      - '.github/workflows/**'
-      - '.github/build-config.json'
-      - 'tools/setup/**'
-      - 'tools/*.py'
-      - 'tools/uv.lock'
-      - 'tools/tests/**'
-      - 'tools/common/**'
-      - 'tools/generators/**'
-      - 'tools/analyzers/**'
-      - 'tools/simulation/**'
-      - 'tools/translations/**'
-      - 'deploy/docker/**'
+    paths: &tooling-paths
+      - '.github/**'
+      - '.clusterfuzzlite/**'
+      - '.vscode/**'
+      - '.devcontainer/**'
+      - '.clang*'
+      - '.gitattributes'
+      - '.editorconfig'
+      - '.pre-commit-config.yaml'
+      - '.qmllint.ini'
+      - '.vale.ini'
+      - 'ruff.toml'
+      - 'pyrightconfig.json'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'cmake/**'
+      - 'justfile'
+      - 'tools/**'
+      - 'deploy/**'
+      - 'android/build.gradle'
+      - 'android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialManager.java'
+      - 'android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialPortInfo.java'
+      - 'android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialPortName.java'
+      - 'android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialReader.java'
+      - 'android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialResourceError.java'
+      - 'android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialResult.java'
+      - 'android/src/test/java/org/mavlink/qgroundcontrol/serial/QGCUsbSerialLibraryContractTest.java'
+      - 'src/Android/Serial/AndroidSerialJni.cc'
+      - 'src/Android/Serial/AndroidSerialJni.h'
+      - 'src/Android/Serial/AndroidSerialPort.h'
+      - 'src/Android/Serial/AndroidSerialPortInfo.cc'
+      - 'src/Settings/**'
+      - 'src/AppSettings/pages/**'
+      - 'src/**/*.VehicleConfig.json'
+      - 'src/**/CMakeLists.txt'
+      - 'src/**/*.cmake'
+      - 'src/Vehicle/FactGroups/VehicleGPSFactGroup.h'
+      - 'src/FactSystem/factmetadata.schema.json'
+      - 'src/VideoManager/GStreamer/README.md'
+      - 'docs/.vitepress/config.mjs'
+      - 'docs/en/qgc-user-guide/getting_started/download_and_install.md'
   push:
     branches:
       - master
       - 'Stable*'
-    paths:
-      - '.github/scripts/**'
-      - '.github/actions/**'
-      - '.github/workflows/**'
-      - '.github/build-config.json'
-      - 'tools/setup/**'
-      - 'tools/*.py'
-      - 'tools/uv.lock'
-      - 'tools/tests/**'
-      - 'tools/common/**'
-      - 'tools/generators/**'
-      - 'tools/analyzers/**'
-      - 'tools/simulation/**'
-      - 'tools/translations/**'
-      - 'deploy/docker/**'
+    paths: *tooling-paths
   workflow_dispatch:
 
+# Only a pull request's superseded runs are cancelled. Every other run has its own group, so a newer
+# push neither cancels it nor replaces it while it waits.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  lint-workflows:
-    name: Lint Workflows
+  test-ci-scripts:
+    name: Test CI Scripts (py3.12)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # checks: write scoped here: only actionlint reports via github-pr-check.
-    permissions:
-      contents: read
-      checks: write
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -65,32 +75,66 @@ jobs:
         with:
           fetch-depth: 1
           sparse-checkout: |
-            .github/.actionlint.yml
-            .github/workflows
-            .github/actions
+            .clusterfuzzlite
+            .clang-tidy
+            .devcontainer
+            .github
+            .vscode
+            .gitattributes
+            .pre-commit-config.yaml
+            CMakeLists.txt
+            CMakePresets.json
+            cmake
+            docs/.vitepress/config.mjs
+            docs/en/qgc-user-guide/getting_started/download_and_install.md
+            justfile
+            pyrightconfig.json
+            ruff.toml
+            src/Android/Serial/AndroidSerialJni.cc
+            src/Android/Serial/AndroidSerialJni.h
+            src/Android/Serial/AndroidSerialPort.h
+            src/Android/Serial/AndroidSerialPortInfo.cc
+            src/AppSettings/pages
+            src/Settings
+            src/**/*.VehicleConfig.json
+            src/**/CMakeLists.txt
+            src/**/*.cmake
+            src/Vehicle/FactGroups/VehicleGPSFactGroup.h
+            src/FactSystem/factmetadata.schema.json
+            src/VideoManager/GStreamer/README.md
+            tools
+            deploy
+            android/build.gradle
+            android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialManager.java
+            android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialPortInfo.java
+            android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialPortName.java
+            android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialReader.java
+            android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialResourceError.java
+            android/src/org/mavlink/qgroundcontrol/serial/QGCUsbSerialResult.java
+            android/src/test/java/org/mavlink/qgroundcontrol/serial/QGCUsbSerialLibraryContractTest.java
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Run actionlint
-        uses: reviewdog/action-actionlint@v1
+      # release provides git-cliff for test_release_notes.py; numpy and rasterio (terrain) and
+      # pymavlink (simulation) let test_terrain_pipeline.py and test_mock_vehicle.py run instead
+      # of skipping. test itself carries the cmake package, whose presets schema
+      # test_validate_cmake_presets.py checks the presets against.
+      - name: Setup Python
+        uses: ./.github/actions/setup-python
         with:
-          actionlint_flags: -config-file .github/.actionlint.yml
-          reporter: github-pr-check
-          filter_mode: added
-          fail_level: error
-          level: warning
+          groups: test,terrain,simulation,release
 
-  test-ci-scripts:
-    name: Test CI Scripts (py${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+      # -rs prints why each skipped test was skipped, such as a tool the runner lacks.
+      - name: Run CI script tests
+        run: pytest -q -rs -n auto tools/tests
+
+  test-tools-windows:
+    name: Test Python Tools (Windows)
+    runs-on: windows-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.10', '3.12']
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -99,32 +143,24 @@ jobs:
         with:
           fetch-depth: 1
           sparse-checkout: |
-            .github/actions/setup-python
-            .github/build-config.json
-            .github/scripts
-            .github/workflows/build-results.yml
-            tools/pyproject.toml
-            tools/uv.lock
-            tools/*.py
-            tools/setup
-            tools/tests
-            tools/common
-            tools/generators
-            tools/analyzers
-            tools/simulation
-            tools/translations
-            deploy/docker
+            .github
+            cmake/GStreamer/PluginPolicy.cmake
+            cmake/Helpers.cmake
+            cmake/ccache-launcher.cmd.in
+            deploy/docker/Dockerfile
+            src/**/*.VehicleConfig.json
+            tools
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Setup Python
         uses: ./.github/actions/setup-python
         with:
-          groups: scripts,test
-          python-version: ${{ matrix.python-version }}
+          groups: test
 
-      - name: Python syntax smoke test
-        run: python3 -m compileall .github/scripts tools/*.py tools/setup tools/common tools/generators tools/analyzers tools/simulation tools/translations
-
-      - name: Run CI script tests
-        run: pytest -q tools/tests .github/scripts/tests
+      # Collection imports every test module and expands every parametrization, so the checkout
+      # needs .github and the VehicleConfig pages test_config_qml_generator.py enumerates;
+      # test_read_config.py reads the Dockerfile and test_artifact_report.py the GPL denylist in
+      # PluginPolicy.cmake.
+      - name: Run Windows-marked tests
+        run: pytest -q -rs -n 2 --durations=15 -m windows tools/tests

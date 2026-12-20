@@ -32,6 +32,12 @@ Item {
 
     property var _gimbalControllerSettings: QGroundControl.settingsManager.gimbalControllerSettings
 
+    /// Names a gimbal as "<manager compid>-<device id>", e.g. "154-1", so that gimbals
+    /// belonging to different managers can be told apart.
+    function gimbalName(gimbal) {
+        return gimbal ? (gimbal.managerCompid.valueString + "-" + gimbal.deviceId.valueString) : ""
+    }
+
     QGCPalette { id: qgcPal }
 
     Row {
@@ -53,7 +59,7 @@ Item {
                 source:                  "/res/CameraGimbal.png"
                 fillMode:                Image.PreserveAspectFit
                 sourceSize.height:       height
-                color:                   qgcPal.text
+                color:                   qgcPal.textPrimary
 
             }
 
@@ -61,8 +67,8 @@ Item {
                 id:                     gimbalIdLabel
                 anchors.horizontalCenter: parent.horizontalCenter
                 font.pointSize:         ScreenTools.smallFontPointSize
-                text:                   activeGimbal ? activeGimbal.deviceId.rawValue : ""
-                color:                  qgcPal.text
+                text:                   control.gimbalName(activeGimbal)
+                color:                  qgcPal.textPrimary
                 visible:                multiGimbalSetup
             }
         }
@@ -81,7 +87,7 @@ Item {
                 text:                   activeGimbal && activeGimbal.retracted ?
                                             qsTr("Retracted") :
                                             (activeGimbal && activeGimbal.yawLock ? qsTr("Yaw locked") : qsTr("Yaw follow"))
-                color:                  qgcPal.text
+                color:                  qgcPal.textPrimary
                 Layout.columnSpan:      2
                 Layout.alignment:       Qt.AlignHCenter
             }
@@ -89,7 +95,7 @@ Item {
                 id:             pitchLabel
                 font.pointSize: ScreenTools.smallFontPointSize
                 text:           activeGimbal ? qsTr("P: ") + activeGimbal.absolutePitch.valueString : ""
-                color:          qgcPal.text
+                color:          qgcPal.textPrimary
             }
             QGCLabel {
                 id:             panLabel
@@ -99,7 +105,7 @@ Item {
                                         (qsTr("Az: ") + activeGimbal.absoluteYaw.valueString) :
                                         (qsTr("Y: ") + activeGimbal.bodyYaw.valueString)) :
                                     ""
-                color:          qgcPal.text
+                color:          qgcPal.textPrimary
             }
         }
     }
@@ -126,7 +132,7 @@ Item {
         ColumnLayout {
             spacing: ScreenTools.defaultFontPixelWidth / 2
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading: qsTr("Active Gimbal")
                 visible: multiGimbalSetup
 
@@ -141,7 +147,9 @@ Item {
                         let activeIndex = -1
                         for (var i = 0; i < gimbals.count; i++) {
                             var gimbal = gimbals.get(i)
-                            gimbalModel.push(qsTr("Gimbal %1").arg(gimbal.deviceId.valueString))
+                            gimbalModel.push(gimbal.deviceName ?
+                                                 qsTr("%1 (%2)").arg(gimbal.deviceName).arg(control.gimbalName(gimbal)) :
+                                                 qsTr("Gimbal %1").arg(control.gimbalName(gimbal)))
                             if (gimbal === activeGimbal) {
                                 activeIndex = i
                             }
@@ -155,10 +163,17 @@ Item {
                         target: gimbals
                         function onCountChanged(count) { _updateComboModel() }
                     }
+                    Instantiator {
+                        model: gimbals
+                        delegate: Connections {
+                            target: object
+                            function onDeviceNameChanged() { gimbalSelectorCombo._updateComboModel() }
+                        }
+                    }
                 }
             }
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading:        qsTr("Commands")
                 showDividers:   false
 
@@ -185,7 +200,7 @@ Item {
                     Layout.fillWidth:   true
                     text:               qsTr("Tilt 90")
                     onClicked: {
-                        gimbalController.sendPitchBodyYaw(-90, 0)
+                        gimbalController.tilt90Gimbal()
                         mainWindow.closeIndicatorDrawer()
                     }
                 }
@@ -194,7 +209,7 @@ Item {
                     Layout.fillWidth:   true
                     text:               qsTr("Point Home")
                     onClicked: {
-                        activeVehicle.guidedModeROI(activeVehicle.homePosition)
+                        activeVehicle.guidedModeROI(activeVehicle.homePosition, 0)
                         mainWindow.closeIndicatorDrawer()
                     }
                 }
@@ -228,7 +243,7 @@ Item {
         ColumnLayout {
             spacing: ScreenTools.defaultFontPixelWidth / 2
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading:        qsTr("On-Screen Control")
                 showDividers:   false
 
@@ -265,7 +280,7 @@ Item {
                 }
             }
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 heading:        qsTr("Zoom speed")
                 showDividers:   false
 
@@ -281,7 +296,7 @@ Item {
 
             }
 
-            SettingsGroupLayout {
+            QGCGroupBox {
                 LabelledFactTextField {
                     label:      qsTr("Joystick buttons speed:")
                     fact:       _gimbalControllerSettings.joystickButtonsSpeed
@@ -305,6 +320,12 @@ Item {
                     text:               qsTr("Show Acquire/Release control button")
                     fact:               _gimbalControllerSettings.toolbarIndicatorShowAcquireReleaseControl
                 }
+
+                FactCheckBoxSlider {
+                    Layout.fillWidth:   true
+                    text:               qsTr("Preserve yaw lock status on tilt 90 and center commands, don't force yaw follow")
+                    fact:               _gimbalControllerSettings.preserveYawLockOnPositionCommands
+                }
             }
         }
     }
@@ -318,8 +339,8 @@ Item {
                 acquirePopupConnection.isPopupOpen = true;
                 QGroundControl.showMessageDialog(
                     control,
-                    "Request Gimbal Control?",
-                    "Command not sent. Another user has control of the gimbal.",
+                    qsTr("Request Gimbal Control?"),
+                    qsTr("Command not sent. Another user has control of the gimbal."),
                     Dialog.Yes | Dialog.No,
                     gimbalController.acquireGimbalControl,
                     function() { acquirePopupConnection.isPopupOpen = false }

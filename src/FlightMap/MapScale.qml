@@ -15,7 +15,7 @@ Item {
 
     property var    _scaleLengthsMeters:    [5, 10, 25, 50, 100, 150, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000]
     property var    _scaleLengthsFeet:      [10, 25, 50, 100, 250, 500, 1000, 2000, 3000, 4000, 5280, 5280*2, 5280*5, 5280*10, 5280*25, 5280*50, 5280*100, 5280*250, 5280*500, 5280*1000]
-    property var    _color:                 mapControl.isSatelliteMap ? "white" : "black"
+    property var    _color:                 mapControl && mapControl.isSatelliteMap ? "white" : "black"
 
     function formatDistanceMeters(meters) {
         var dist = Math.round(meters)
@@ -103,6 +103,12 @@ Item {
             var scaleLinePixelLength = 100
             var leftCoord  = mapControl.toCoordinate(Qt.point(0, control.y), false /* clipToViewPort */)
             var rightCoord = mapControl.toCoordinate(Qt.point(scaleLinePixelLength, control.y), false /* clipToViewPort */)
+            // A GeoMap resolves screen points against its rendered terrain, which streams in after the
+            // map opens: retry until the picks land, or the scale would stay empty until the next zoom
+            if (!leftCoord.isValid || !rightCoord.isValid) {
+                retryTimer.start()
+                return
+            }
             var scaleLineMeters = Math.round(leftCoord.distanceTo(rightCoord))
             if (QGroundControl.settingsManager.unitsSettings.horizontalDistanceUnits.value === UnitsSettings.HorizontalDistanceUnitsFeet) {
                 calculateFeetRatio(scaleLineMeters, scaleLinePixelLength)
@@ -123,11 +129,22 @@ Item {
 
     Component.onCompleted: calculateScale()
 
+    Timer {
+        id:             retryTimer
+        interval:       250
+        onTriggered:    calculateScale()
+    }
+
     Connections {
         target: mapControl
         function onWidthChanged() { triggerRecalc() }
         function onHeightChanged() { triggerRecalc() }
         function onZoomLevelChanged() { triggerRecalc() }
+    }
+
+    Connections {
+        target: QGroundControl.unitsConversion
+        function onUnitsChanged() { triggerRecalc() }
     }
 
     PropertyAnimation {
@@ -147,6 +164,7 @@ Item {
 
     QGCMapLabel {
         id:                 scaleText
+        objectName:         "scaleText"
         map:                mapControl
         font.bold:          true
         anchors.left:       parent.left

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "UnitTest.h"
-
 #include <memory>
+
+#include "UnitTest.h"
 
 class MissionCommandTree;
 class MissionCommandUIInfo;
@@ -20,6 +20,8 @@ private slots:
     void testOverride();
     void testAllTrees();
     void testUnknownCommandFallbacks();
+    void testBadCommandSkipped();
+    void testOverrideWithoutBaseSkipped();
 
 private:
     QString _rawName(int id) const;

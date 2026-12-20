@@ -3,7 +3,8 @@
 # Vehicle telemetry data organization and binding
 # ============================================================================
 
-target_sources(${CMAKE_PROJECT_NAME}
+target_sources(
+    ${CMAKE_PROJECT_NAME}
     PRIVATE
         BatteryFactGroupListModel.cc
         BatteryFactGroupListModel.h
@@ -25,12 +26,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         VehicleGeneratorFactGroup.h
         VehicleFactGroup.cc
         VehicleFactGroup.h
-        VehicleGPS2FactGroup.cc
-        VehicleGPS2FactGroup.h
         VehicleGPSFactGroup.cc
         VehicleGPSFactGroup.h
-        VehicleGPSAggregateFactGroup.cc
-        VehicleGPSAggregateFactGroup.h
         VehicleLocalPositionFactGroup.cc
         VehicleLocalPositionFactGroup.h
         VehicleLocalPositionSetpointFactGroup.cc
@@ -70,15 +67,23 @@ set(JSON_FILES
     VibrationFact.json
     WindFact.json
 )
-qt_add_resources(${CMAKE_PROJECT_NAME} json_vehicle_fact_group
+qt_add_resources(
+    ${CMAKE_PROJECT_NAME} json_vehicle_fact_group
     PREFIX "/json/Vehicle"
-    FILES ${JSON_FILES}
+    FILES
+        ${JSON_FILES}
 )
 
-set_source_files_properties(LocalPositionFact.json PROPERTIES QT_RESOURCE_ALIAS LocalPositionSetpointFact.json)
-qt_add_resources(${CMAKE_PROJECT_NAME} json_vehicle_fact_group_alias
+set_source_files_properties(
+    LocalPositionFact.json
+    PROPERTIES
+        QT_RESOURCE_ALIAS LocalPositionSetpointFact.json
+)
+qt_add_resources(
+    ${CMAKE_PROJECT_NAME} json_vehicle_fact_group_alias
     PREFIX "/json/Vehicle"
-    FILES LocalPositionFact.json
+    FILES
+        LocalPositionFact.json
 )
 
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

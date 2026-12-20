@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 import QGroundControl
 import QGroundControl.Controls
@@ -11,7 +10,7 @@ Flickable {
     clip:                   true
     maximumFlickVelocity:   (ScreenTools.realPixelDensity * 25.4) * 8   // About two inches per second
 
-    property color indicatorColor: qgcPal.text
+    property color indicatorColor: qgcPal.textPrimary
 
     Component.onCompleted: {
         var indicatorComponent = Qt.createComponent("QGCFlickableScrollIndicator.qml")

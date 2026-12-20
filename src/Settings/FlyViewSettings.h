@@ -14,6 +14,9 @@ public:
 
     DEFINE_SETTING_NAME_GROUP()
 
+    DEFINE_SETTINGFACT(geoMapDebugUI)
+    DEFINE_SETTINGFACT(geoMapCameraMode)
+    DEFINE_SETTINGFACT(geoMapCameraTilt)
     DEFINE_SETTINGFACT(guidedMinimumAltitude)
     DEFINE_SETTINGFACT(guidedMaximumAltitude)
     DEFINE_SETTINGFACT(showLogReplayStatusBar)
@@ -30,4 +33,5 @@ public:
     DEFINE_SETTINGFACT(requestControlAllowTakeover)
     DEFINE_SETTINGFACT(requestControlTimeout)
     DEFINE_SETTINGFACT(enableAutomaticMissionPopups)
+    DEFINE_SETTINGFACT(allowForceArm)
 };

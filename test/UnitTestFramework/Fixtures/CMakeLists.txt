@@ -1,7 +1,11 @@
-target_sources(${CMAKE_PROJECT_NAME}
+target_sources(
+    QGCUnitTests
     PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/CannedNetwork.h
         ${CMAKE_CURRENT_SOURCE_DIR}/CoordFixtures.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/CoordFixtures.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/HealthReportFixtures.cc
+        ${CMAKE_CURRENT_SOURCE_DIR}/HealthReportFixtures.h
         ${CMAKE_CURRENT_SOURCE_DIR}/MissionFixtures.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/MissionFixtures.h
         ${CMAKE_CURRENT_SOURCE_DIR}/RAIIFixtures.cc
@@ -10,4 +14,4 @@ target_sources(${CMAKE_PROJECT_NAME}
         ${CMAKE_CURRENT_SOURCE_DIR}/LocalHttpTestServer.h
 )
 
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(QGCUnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

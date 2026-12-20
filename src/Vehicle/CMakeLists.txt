@@ -3,7 +3,8 @@
 # Core vehicle state management and MAVLink communication
 # ============================================================================
 
-target_sources(${CMAKE_PROJECT_NAME}
+target_sources(
+    ${CMAKE_PROJECT_NAME}
     PRIVATE
         Autotune.cpp
         Autotune.h
@@ -11,6 +12,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         FTPController.h
         FTPManager.cc
         FTPManager.h
+        HomePositionCoordinator.cc
+        HomePositionCoordinator.h
         InitialConnectStateMachine.cc
         InitialConnectStateMachine.h
         MavCommandQueue.cc
@@ -39,6 +42,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         VehicleLinkManager.h
         VehicleObjectAvoidance.cc
         VehicleObjectAvoidance.h
+        VehicleReadiness.cc
+        VehicleReadiness.h
         VehicleSigningController.cc
         VehicleSigningController.h
         VehicleSupports.cc

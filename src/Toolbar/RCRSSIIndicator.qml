@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 
 import QGroundControl
 import QGroundControl.Controls
@@ -23,7 +22,7 @@ Item {
         ToolIndicatorPage {
             showExpand: false
 
-            contentComponent: SettingsGroupLayout {
+            contentComponent: QGCGroupBox {
                 heading: qsTr("RC RSSI Status")
 
                 LabelledLabel {
@@ -48,7 +47,7 @@ Item {
             source:             "/qmlimages/RC.svg"
             fillMode:           Image.PreserveAspectFit
             opacity:            _rcRSSIAvailable ? 1 : 0.5
-            color:              qgcPal.buttonText
+            color:              qgcPal.textPrimary
         }
 
         SignalStrength {

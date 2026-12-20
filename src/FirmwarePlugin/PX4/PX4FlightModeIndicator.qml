@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
@@ -22,7 +21,7 @@ ColumnLayout {
 
     FactPanelController { id: controller }
 
-    SettingsGroupLayout {
+    QGCGroupBox {
         Layout.fillWidth: true
 
         FactSlider {
@@ -35,7 +34,7 @@ ColumnLayout {
         }
     }
 
-    SettingsGroupLayout {
+    QGCGroupBox {
         Layout.fillWidth:   true
         heading:            qsTr("GeoFence")
 

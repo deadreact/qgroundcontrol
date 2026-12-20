@@ -5,11 +5,7 @@ In order for ArduSub to function properly, the motors must be correctly set up.
 If you just assembled your ROV, first make sure that the thrusters are connected to the correct outputs in the **Manual Test** section.
 Drag each slider and make sure that the _correct motor_ spins accordingly to the frame displayed.
 
-Once you know that the thrusters are connected to the proper outputs you can check for _correct direction_ (forward/reverse) using either [automatic direction detection](#automatic) (recommended from ArduSub 4.0) or the [manual test](#manual).
-
-:::info
-[Manual Test](#manual) is supported by ArduSub up to 3.5, while ArduSub 4.0 supports both [Manual Test](#manual) and [automatic direction detection](#automatic).
-:::
+Once you know that the thrusters are connected to the proper outputs you can check for _correct direction_ (forward/reverse) using either [automatic direction detection](#automatic) (recommended) or the [manual test](#manual).
 
 ## Manual Test {#manual}
 
@@ -25,10 +21,9 @@ To manually set up and test the motors, read and follow the instructions on the 
 Make sure the motors and propellers are clear from obstructions before sliding the switch to arm the vehicle and enable the test!
 :::
 
-
 ## Automatic Direction Detection {#automatic}
 
-Ardusub 4.0 and newer support automatic detection of the motor directions.
+ArduSub can detect the motor directions automatically.
 This works by applying pulses to each motor, checking if the frame reacts as expected, and reversing the motor if necessary.
 The process takes around one minute.
 
@@ -38,4 +33,3 @@ Additional output about the process will be shown next to the button as it runs.
 ::: warning
 This procedure still requires that the motors are connected to the _correct outputs_ as shown in the frame view!
 :::
-

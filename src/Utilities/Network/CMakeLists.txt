@@ -1,18 +1,25 @@
-qt_add_library(QGCNetwork STATIC
+add_subdirectory(IO)
+add_subdirectory(Client)
+
+qt_add_library(
+    QGCNetwork STATIC
     QGCCachedFileDownload.cc
     QGCCachedFileDownload.h
     QGCFileDownload.cc
     QGCFileDownload.h
+    QGCNetworkAvailabilityMonitor.cc
+    QGCNetworkAvailabilityMonitor.h
     QGCNetworkHelper.cc
     QGCNetworkHelper.h
-    UdpForwarder.cc
-    UdpForwarder.h
 )
 
 target_include_directories(QGCNetwork PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_link_libraries(QGCNetwork
+target_link_libraries(
+    QGCNetwork
     PUBLIC
+        QGCNetworkIO
+        QGCNetworkClient
         Qt6::Core
         Qt6::Network
     PRIVATE
@@ -21,12 +28,14 @@ target_link_libraries(QGCNetwork
         QGCLogging
 )
 
-target_precompile_headers(QGCNetwork PRIVATE
-    <QtCore/QObject>
-    <QtCore/QString>
-    <QtCore/QByteArray>
-    <QtCore/QUrl>
-    <QtNetwork/QNetworkReply>
+target_precompile_headers(
+    QGCNetwork
+    PRIVATE
+        <QtCore/QObject>
+        <QtCore/QString>
+        <QtCore/QByteArray>
+        <QtCore/QUrl>
+        <QtNetwork/QNetworkReply>
 )
 
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE QGCNetwork)

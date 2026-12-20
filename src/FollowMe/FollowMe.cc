@@ -1,20 +1,22 @@
-#include "QmlObjectListModel.h"
 #include "FollowMe.h"
-#include "MultiVehicleManager.h"
-#include "FirmwarePlugin.h"
-#include "Vehicle.h"
-#include "PositionManager.h"
-#include "SettingsManager.h"
-#include "AppSettings.h"
-#include "QGCLoggingCategory.h"
 
 #include <QtPositioning/QGeoPositionInfo>
+
+#include "AppSettings.h"
+#include "FirmwarePlugin.h"
+#include "GPSManager.h"
+#include "MultiVehicleManager.h"
+#include "PositionManager.h"
+#include "QGCLoggingCategory.h"
+#include "QmlObjectListModel.h"
+#include "SettingsManager.h"
+#include "Vehicle.h"
 
 QGC_LOGGING_CATEGORY(FollowMeLog, "API.FollowMe")
 
 Q_APPLICATION_STATIC(FollowMe, _followMeInstance);
 
-FollowMe::FollowMe(QObject *parent)
+FollowMe::FollowMe(QObject* parent)
     : QObject(parent)
     , _gcsMotionReportTimer(new QTimer(this))
 {
@@ -32,7 +34,7 @@ FollowMe::~FollowMe()
     // qCDebug(FollowMeLog) << Q_FUNC_INFO << this;
 }
 
-FollowMe *FollowMe::instance()
+FollowMe* FollowMe::instance()
 {
     return _followMeInstance();
 }
@@ -88,12 +90,12 @@ void FollowMe::_disableFollowSend()
 
 void FollowMe::_sendGCSMotionReport()
 {
-    const QGeoPositionInfo geoPositionInfo = QGCPositionManager::instance()->geoPositionInfo();
-    const QGeoCoordinate gcsCoordinate = geoPositionInfo.coordinate();
-
-    if (!geoPositionInfo.isValid()) {
+    const auto observation = GPSManager::instance()->positionManager()->acceptedObservation(GPSObservation::PositionUse::Motion);
+    if (!observation) {
         return;
     }
+    const auto& geoPositionInfo = observation->position;
+    const QGeoCoordinate gcsCoordinate = geoPositionInfo.coordinate();
 
     // First check to see if any vehicles need follow me updates
     bool needFollowMe = false;
@@ -103,7 +105,7 @@ void FollowMe::_sendGCSMotionReport()
         QmlObjectListModel* const vehicles = MultiVehicleManager::instance()->vehicles();
         for (int i = 0; i < vehicles->count(); i++) {
             const Vehicle* const vehicle = vehicles->value<const Vehicle*>(i);
-            if (_isFollowFlightMode(vehicle, vehicle->flightMode())) {
+            if (vehicle && _isFollowFlightMode(vehicle, vehicle->flightMode())) {
                 needFollowMe = true;
             }
         }
@@ -115,11 +117,9 @@ void FollowMe::_sendGCSMotionReport()
     GCSMotionReport motionReport{};
     uint8_t estimationCapabilities = 0;
 
-    // Get the current location coordinates
-    // Important note: QGC only supports sending the constant GCS home position altitude for follow me.
     motionReport.lat_int = static_cast<int>(gcsCoordinate.latitude() * 1e7);
     motionReport.lon_int = static_cast<int>(gcsCoordinate.longitude() * 1e7);
-    motionReport.altMetersAMSL = gcsCoordinate.altitude();
+    const auto altitudeMsl = observation->altitudeMslMeters();
     estimationCapabilities |= (1 << POS);
 
     if (geoPositionInfo.hasAttribute(QGeoPositionInfo::Direction)) {
@@ -127,22 +127,18 @@ void FollowMe::_sendGCSMotionReport()
         motionReport.headingDegrees = geoPositionInfo.attribute(QGeoPositionInfo::Direction);
     }
 
-    // get the current eph
     if (geoPositionInfo.hasAttribute(QGeoPositionInfo::HorizontalAccuracy)) {
         motionReport.pos_std_dev[0] = motionReport.pos_std_dev[1] = geoPositionInfo.attribute(QGeoPositionInfo::HorizontalAccuracy);
     }
 
-    // get the current epv
-    if (geoPositionInfo.hasAttribute(QGeoPositionInfo::VerticalAccuracy)) {
+    if (altitudeMsl && geoPositionInfo.hasAttribute(QGeoPositionInfo::VerticalAccuracy)) {
         motionReport.pos_std_dev[2] = geoPositionInfo.attribute(QGeoPositionInfo::VerticalAccuracy);
     }
 
-    // calculate z velocity if it's available
     if (geoPositionInfo.hasAttribute(QGeoPositionInfo::VerticalSpeed)) {
         motionReport.vzMetersPerSec = geoPositionInfo.attribute(QGeoPositionInfo::VerticalSpeed);
     }
 
-    // calculate x,y velocity if it's available
     if (geoPositionInfo.hasAttribute(QGeoPositionInfo::Direction) && geoPositionInfo.hasAttribute(QGeoPositionInfo::GroundSpeed)) {
         estimationCapabilities |= (1 << VEL);
 
@@ -160,20 +156,21 @@ void FollowMe::_sendGCSMotionReport()
 
     for (int i = 0; i < vehicles->count(); i++) {
         Vehicle* const vehicle = vehicles->value<Vehicle*>(i);
-        if ((_currentMode == MODE_ALWAYS) || (_isFollowFlightMode(vehicle, vehicle->flightMode()))) {
+        if (vehicle && ((_currentMode == MODE_ALWAYS) || (_isFollowFlightMode(vehicle, vehicle->flightMode())))) {
+            motionReport.altMetersAMSL = altitudeMsl.value_or(vehicle->homePosition().altitude());
             qCDebug(FollowMeLog) << "sendGCSMotionReport latInt:lonInt:altMetersAMSL" << motionReport.lat_int << motionReport.lon_int << motionReport.altMetersAMSL;
             vehicle->firmwarePlugin()->sendGCSMotionReport(vehicle, motionReport, estimationCapabilities);
         }
     }
 }
 
-void FollowMe::_vehicleAdded(Vehicle *vehicle)
+void FollowMe::_vehicleAdded(Vehicle* vehicle)
 {
     (void) connect(vehicle, &Vehicle::flightModeChanged, this, &FollowMe::_enableIfVehicleInFollow);
     _enableIfVehicleInFollow();
 }
 
-void FollowMe::_vehicleRemoved(Vehicle *vehicle)
+void FollowMe::_vehicleRemoved(Vehicle* vehicle)
 {
     (void) disconnect(vehicle, &Vehicle::flightModeChanged, this, &FollowMe::_enableIfVehicleInFollow);
     _enableIfVehicleInFollow();
@@ -199,7 +196,7 @@ void FollowMe::_enableIfVehicleInFollow()
     _disableFollowSend();
 }
 
-bool FollowMe::_isFollowFlightMode(const Vehicle *vehicle, const QString &flightMode)
+bool FollowMe::_isFollowFlightMode(const Vehicle* vehicle, const QString& flightMode)
 {
     return (flightMode.compare(vehicle->followFlightMode()) == 0);
 }

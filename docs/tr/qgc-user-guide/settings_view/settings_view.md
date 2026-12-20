@@ -22,11 +22,13 @@ Use the **search bar** at the top of the settings sidebar to find any setting by
 
 **[Comm Links](comm_links.md)** <br>Manually create communication links and configure auto-connect options.
 
-**[Logging](console_logging.md)** <br>Capture application logs for help with diagnosing problems.
+**[Logging](../troubleshooting/console_logging.md)** <br>Capture application logs for help with diagnosing problems.
 
 **[Maps](maps.md)** <br>Map provider selection, offline tile management, API tokens, custom tile servers, and cache settings.
 
-**[NTRIP / RTK](ntrip_rtk.md)** <br>Configure the built-in NTRIP client for streaming RTK correction data to the vehicle.
+**[GNSS Receiver](gnss_receiver.md)** <br>Connect an external GNSS receiver as an RTK base station or as the ground station position source.
+
+**[RTK Corrections](ntrip_rtk.md)** <br>Configure where RTK corrections come from (NTRIP, a local base station or UDP) and how they reach vehicles.
 
 **[PX4 Log Transfer](px4_log_transfer.md)** <br>Configure PX4 log download and upload settings.
 

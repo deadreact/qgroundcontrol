@@ -50,9 +50,10 @@ FirstRunPrompt {
     ColumnLayout {
         spacing: ScreenTools.defaultFontPixelHeight
 
-        SettingsGroupLayout {
+        QGCGroupBox {
             Layout.fillWidth: true
             Layout.maximumWidth: _descriptionWidth
+            visible: QGroundControl.corePlugin.showInitialSetupVehiclePreferences
             heading: qsTr("Vehicle Preferences")
             headingDescription: qsTr("Select the firmware and vehicle type you typically use.")
 
@@ -73,9 +74,10 @@ FirstRunPrompt {
             }
         }
 
-        SettingsGroupLayout {
+        QGCGroupBox {
             Layout.fillWidth: true
             Layout.maximumWidth: _descriptionWidth
+            visible: QGroundControl.corePlugin.showInitialSetupMeasurementUnits
             heading: qsTr("Measurement Units")
             headingDescription: qsTr("Choose the measurement units you want to use. You can also change it later in General Settings.")
 

@@ -33,7 +33,7 @@ For more information see [Troubleshooting QGC Setup > Windows: UI Rendering/Vide
 
 ## Mac OS {#macOS}
 
-Supported versions: macOS 13 (Ventura) or later:
+Supported versions: macOS 14.4 (Sonoma) or later:
 
 <!-- match version using https://docs.qgroundcontrol.com/master/en/qgc-dev-guide/getting_started/#native-builds -->
 <!-- usually based on Qt macOS dependency -->
@@ -62,7 +62,7 @@ Before installing _QGroundControl_ you should remove the modem manager and grant
 1. Enable serial-port access
 Add your user to the dialout group so you can talk to USB devices without root:
 
-```
+```bash
 sudo usermod -aG dialout "$(id -un)"
 ```
 
@@ -72,7 +72,8 @@ At login, your shell takes a snapshot of your user and group memberships. Becaus
 
 1. (Optional) Disable ModemManager
 On some Ubuntu-based systems, ModemManager can claim serial ports that QGC needs. If you don't use it elsewhere, mask or remove it.
-```
+
+```bash
 # preferred: stop and mask the service
 sudo systemctl mask --now ModemManager.service
 
@@ -81,6 +82,7 @@ sudo apt remove --purge modemmanager
 ```
 
 1. On the command prompt, enter:
+
 ```sh
 sudo apt install -y libfuse2 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-cursor0
 ```
@@ -92,16 +94,40 @@ sudo apt install -y libfuse2 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-cursor0
    - [Linux aarch64](https://d176tv9ibo4jno.cloudfront.net/builds/master/QGroundControl-aarch64.AppImage)
 
 1. Make the AppImage executable
-```
+
+```bash
 chmod +x QGroundControl-<arch>.AppImage
 ```
 
 1. Run QGroundControl
 Either double-click the AppImage in your file manager or launch it from a terminal:
 
-```
+```bash
 ./QGroundControl-<arch>.AppImage
 ```
+
+**(Optional) Install a better text-to-speech voice:**
+
+By default, spoken announcements on Linux use the system speech engine, which often sounds robotic.
+If [Piper](https://github.com/OHF-Voice/piper1-gpl) and a Piper voice are installed, _QGroundControl_ uses them automatically instead.
+
+1. Install Piper:
+
+```bash
+sudo apt install -y pipx
+pipx install piper-tts
+```
+
+1. Download a voice into `~/.local/share/piper-voices` (see the [list of Piper voices](https://huggingface.co/rhasspy/piper-voices) for other voices):
+
+```bash
+mkdir -p ~/.local/share/piper-voices
+cd ~/.local/share/piper-voices
+wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx
+wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json
+```
+
+1. Restart _QGroundControl_.
 
 ## Android {#android}
 

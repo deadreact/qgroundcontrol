@@ -1,9 +1,10 @@
 #include "CustomAutoPilotPlugin.h"
+
 #include "ParameterManager.h"
 #include "QGCCorePlugin.h"
 #include "Vehicle.h"
 
-CustomAutoPilotPlugin::CustomAutoPilotPlugin(Vehicle *vehicle, QObject *parent)
+CustomAutoPilotPlugin::CustomAutoPilotPlugin(Vehicle* vehicle, QObject* parent)
     : PX4AutoPilotPlugin(vehicle, parent)
 {
     // Whenever we go on/out of advanced mode the available list of settings pages will change
@@ -16,7 +17,7 @@ void CustomAutoPilotPlugin::_advancedChanged(bool)
     emit vehicleComponentsChanged();
 }
 
-const QVariantList &CustomAutoPilotPlugin::vehicleComponents()
+const QVariantList& CustomAutoPilotPlugin::vehicleComponents()
 {
     if (!_components.isEmpty() || _incorrectParameterVersion) {
         return _components;
@@ -50,18 +51,24 @@ const QVariantList &CustomAutoPilotPlugin::vehicleComponents()
         _flightModesComponent->setupTriggerSignals();
         _components.append(QVariant::fromValue(reinterpret_cast<VehicleComponent*>(_flightModesComponent)));
 
-        _powerComponent = new PowerComponent(_vehicle, this);
-        _powerComponent->setupTriggerSignals();
-        _components.append(QVariant::fromValue(reinterpret_cast<VehicleComponent*>(_powerComponent)));
+        if (_vehicle->parameterManager()->parameterExists(ParameterManager::defaultComponentId, "BAT1_SOURCE")) {
+            _batteryComponent = new PX4BatteryComponent(_vehicle, this);
+            _batteryComponent->setupTriggerSignals();
+            _components.append(QVariant::fromValue(reinterpret_cast<VehicleComponent*>(_batteryComponent)));
+        }
+
+        _escComponent = new PX4EscComponent(_vehicle, this);
+        _escComponent->setupTriggerSignals();
+        _components.append(QVariant::fromValue(reinterpret_cast<VehicleComponent*>(_escComponent)));
 
         _motorComponent = new MotorComponent(_vehicle, this);
         _motorComponent->setupTriggerSignals();
         _components.append(QVariant::fromValue(reinterpret_cast<VehicleComponent*>(_motorComponent)));
     }
 
-    _safetyComponent = new SafetyComponent(_vehicle, this);
-    _safetyComponent->setupTriggerSignals();
-    _components.append(QVariant::fromValue(reinterpret_cast<VehicleComponent*>(_safetyComponent)));
+    _returnLandComponent = new PX4ReturnLandComponent(_vehicle, this);
+    _returnLandComponent->setupTriggerSignals();
+    _components.append(QVariant::fromValue(reinterpret_cast<VehicleComponent*>(_returnLandComponent)));
 
     if (showAdvanced) {
         _tuningComponent = new PX4TuningComponent(_vehicle, this);

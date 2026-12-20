@@ -4,8 +4,10 @@
 # ============================================================================
 
 add_subdirectory(GeoTag)
+add_subdirectory(VideoRecordings)
 
-target_sources(${CMAKE_PROJECT_NAME}
+target_sources(
+    QGCUnitTests
     PRIVATE
         MAVLinkChartControllerTest.cc
         MAVLinkChartControllerTest.h
@@ -25,11 +27,14 @@ target_sources(${CMAKE_PROJECT_NAME}
         MavlinkLogTest.h
         APMDataFlashLogParserTest.cc
         APMDataFlashLogParserTest.h
+        DataFlashTestLog.h
         LogFileParserTest.cc
         LogFileParserTest.h
+        LogViewerControllerTest.cc
+        LogViewerControllerTest.h
 )
 
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(QGCUnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_qgc_test(MAVLinkChartControllerTest LABELS Unit AnalyzeView)
 add_qgc_test(MAVLinkConsoleControllerTest LABELS Unit AnalyzeView)
@@ -42,3 +47,4 @@ add_qgc_test(MAVLinkSystemTest LABELS Unit AnalyzeView)
 add_qgc_test(MavlinkLogTest LABELS Integration AnalyzeView Vehicle)
 add_qgc_test(APMDataFlashLogParserTest LABELS Unit AnalyzeView)
 add_qgc_test(LogFileParserTest LABELS Unit AnalyzeView)
+add_qgc_test(LogViewerControllerTest LABELS Unit AnalyzeView)

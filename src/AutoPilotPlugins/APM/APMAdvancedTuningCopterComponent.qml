@@ -1,10 +1,8 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import QGroundControl
 import QGroundControl.Controls
-import QGroundControl.FactControls
 
 SetupPage {
     id:             pidTuningPage
@@ -141,7 +139,7 @@ SetupPage {
                     }
                 }
 
-                title:          "Rate"
+                title:          qsTr("Rate")
                 tuningMode:     Vehicle.ModeDisabled
                 unit:           "deg/s"
                 axis:           [ roll, pitch, yaw ]

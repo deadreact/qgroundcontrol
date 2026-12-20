@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 
 import QGroundControl
 import QGroundControl.Controls
@@ -27,7 +26,7 @@ Item {
         sourceSize.height:  height
         source:             "/qmlimages/TelemRSSI.svg"
         fillMode:           Image.PreserveAspectFit
-        color:              qgcPal.buttonText
+        color:              qgcPal.textPrimary
     }
 
     MouseArea {
@@ -41,7 +40,7 @@ Item {
         ToolIndicatorPage {
             showExpand: false
 
-            contentComponent: SettingsGroupLayout {
+            contentComponent: QGCGroupBox {
                 heading: qsTr("Telemetry RSSI Status")
 
                 LabelledLabel {

@@ -1,7 +1,4 @@
-import QtQml.Models
-
 import QGroundControl
-import QGroundControl.Controls
 import QGroundControl.Viewer3D
 
 ToolStripActionList {
@@ -17,7 +14,6 @@ ToolStripActionList {
             onTriggered: _root.displayVehicleProfiles()
         },
         Viewer3DShowAction { },
-        PreFlightCheckListShowAction { onTriggered: displayPreFlightChecklist() },
         GuidedActionTakeoff { },
         GuidedActionLand { },
         GuidedActionRTL { },

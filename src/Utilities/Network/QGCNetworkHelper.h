@@ -15,8 +15,11 @@
 #include <QtNetwork/QSslConfiguration>
 #include <QtNetwork/QSslKey>
 
+#include "QGCNetworkClient.h"
+
 class QIODevice;
 class QNetworkAccessManager;
+class QNetworkInformation;
 
 /// Network utility functions for HTTP requests, URL handling, and connectivity
 /// All functions are stateless and thread-safe
@@ -124,6 +127,11 @@ bool isHttpUrl(const QUrl& url);
 /// Check if URL uses secure HTTPS scheme
 bool isHttpsUrl(const QUrl& url);
 
+/// Check that @a url, as received from an untrusted peer, parses as an HTTP or HTTPS URL that names a host.
+/// Parsing is tolerant, as it is in QGCFileDownload: characters that a URL must encode are accepted in the path.
+/// A string that has the scheme but does not parse, or names no host, is not one.
+bool isValidHttpUrl(const QString& url);
+
 /// Normalize URL (lowercase scheme/host, remove default ports, trailing slashes)
 QUrl normalizeUrl(const QUrl& url);
 
@@ -138,6 +146,11 @@ QUrl buildUrl(const QString& baseUrl, const QList<QPair<QString, QString>>& para
 
 /// Get URL without query string and fragment
 QUrl urlWithoutQuery(const QUrl& url);
+
+/// Return a URL suitable for diagnostics. Stream identity is preserved while user info,
+/// query values, and fragment content are redacted.
+QString redactedUrlForLogging(const QUrl& url);
+QString redactedUrlForLogging(const QString& url);
 
 // ============================================================================
 // Request Configuration
@@ -182,9 +195,6 @@ void setJsonHeaders(QNetworkRequest& request);
 
 /// Set form data content headers
 void setFormHeaders(QNetworkRequest& request);
-
-/// Get the default User-Agent string for QGC
-QString defaultUserAgent();
 
 // ============================================================================
 // Authentication Helpers
@@ -239,11 +249,6 @@ QHttpPart createFilePart(const QString& name, const QString& fileName, QIODevice
 // SSL/TLS Configuration Builders
 // ============================================================================
 
-/// Create SSL configuration with specified protocol
-/// @param protocol TLS protocol version (default: TLS 1.2 or later)
-/// @return Configured QSslConfiguration
-QSslConfiguration createSslConfig(QSsl::SslProtocol protocol = QSsl::TlsV1_2OrLater);
-
 /// Create SSL configuration that disables peer verification (use with caution!)
 /// Only for development/testing or known self-signed certificates
 /// @return QSslConfiguration with peer verification disabled
@@ -268,8 +273,7 @@ QList<QSslCertificate> loadCaCertificates(const QString& filePath, QString* erro
 /// @param keyOut Receives the loaded key
 /// @param errorOut Optional pointer to receive error message
 /// @return true on success
-bool loadClientCertAndKey(const QString& certPath, const QString& keyPath, QSslCertificate& certOut, QSslKey& keyOut,
-                          QString* errorOut = nullptr);
+bool loadClientCertAndKey(const QString& certPath, const QString& keyPath, QSslCertificate& certOut, QSslKey& keyOut, QString* errorOut = nullptr);
 
 // ============================================================================
 // JSON Response Helpers
@@ -327,7 +331,10 @@ bool isJsonResponse(const QNetworkReply* reply);
 // Network Availability
 // ============================================================================
 
-/// Check if network is available (not disconnected)
+/// The platform's network information, preferring a backend that reports reachability; null without a backend.
+QNetworkInformation* networkInformation();
+
+/// Check if network is available (not disconnected); assumed available without a backend
 bool isNetworkAvailable();
 
 /// Check if internet is reachable (online state, stricter than isNetworkAvailable)
@@ -384,7 +391,7 @@ void initializeProxySupport();
 
 /// Create a network access manager with recommended settings
 /// Caller takes ownership of the returned pointer
-QNetworkAccessManager* createNetworkManager(QObject* parent = nullptr);
+QNetworkAccessManager* createNetworkManager(QObject* parent);
 
 /// Set up default proxy configuration on a network manager
 void configureProxy(QNetworkAccessManager* manager);

@@ -1,52 +1,102 @@
 #include "AudioOutput.h"
-#include "Fact.h"
-#include "AppMessages.h"
-#include "QGCLoggingCategory.h"
 
-#include <QtCore/QRegularExpression>
+#include "AppMessages.h"
+#include "Fact.h"
+#include "QGCLoggingCategory.h"
+#ifdef QGC_PIPER_TTS
+#include "PiperTtsEngine.h"
+#endif
+
+#include <algorithm>
+
 #include <QtCore/QApplicationStatic>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QTimer>
 #include <QtTextToSpeech/QTextToSpeech>
 #include <QtTextToSpeech/QVoice>
-
-#include <algorithm>
 
 QGC_LOGGING_CATEGORY(AudioOutputLog, "Utilities.AudioOutput");
 // qt.speech.tts.flite
 // qt.speech.tts.android
 
+// Keys in both tables must not end in a digit: trailing instance digits are split off before lookup.
 const QHash<QString, QString> AudioOutput::_textHash = {
-    { "ERR",            "error" },
-    { "POSCTL",         "Position Control" },
-    { "ALTCTL",         "Altitude Control" },
-    { "AUTO_RTL",       "auto return to launch" },
-    { "RTL",            "return To launch" },
-    { "ACCEL",          "accelerometer" },
-    { "RC_MAP_MODE_SW", "RC mode switch" },
-    { "REJ",            "rejected" },
-    { "WP",             "waypoint" },
-    { "CMD",            "command" },
-    { "COMPID",         "component eye dee" },
-    { "PARAMS",         "parameters" },
-    { "ID",             "I.D." },
-    { "ADSB",           "A.D.S.B." },
-    { "EKF",            "E.K.F." },
-    { "PREARM",         "pre arm" },
-    { "PITOT",          "pee toe" },
-    { "SERVOX_FUNCTION","Servo X Function" },
+    {"ERR", "error"},
+    {"POSCTL", "Position Control"},
+    {"ALTCTL", "Altitude Control"},
+    {"AUTO_RTL", "auto return to launch"},
+    {"RTL", "return To launch"},
+    {"ACCEL", "accelerometer"},
+    {"RC_MAP_MODE_SW", "RC mode switch"},
+    {"REJ", "rejected"},
+    {"WP", "waypoint"},
+    {"CMD", "command"},
+    {"COMPID", "component eye dee"},
+    {"PARAMS", "parameters"},
+    {"ID", "I.D."},
+    {"ADSB", "A.D.S.B."},
+    {"EKF", "E.K.F."},
+    {"PREARM", "pre arm"},
+    {"PITOT", "pee toe"},
+    {"SERVOX_FUNCTION", "Servo X Function"},
+    {"CNT", "count"},
+    {"DNST", "density"},
+    {"TKOFF", "takeoff"},
+    {"TERRN", "terrain"},
+    {"AROT", "autorotation"},
+    {"TCAL", "temperature calibration"},
+    {"PWR", "power"},
+    {"PERF", "performance"},
+    {"CFG", "config"},
+    {"FBWA", "fly-by-wire A"},
+};
+
+// Matched case-sensitively so lowercase words ("rc", "ins") are left alone. CAN is omitted: it is spoken as a word.
+const QSet<QString> AudioOutput::_spelledAcronyms = {
+    "GPS", "GNSS", "GCS", "ESC",  "VTOL", "RC",   "IMU",  "AHRS", "INS",  "CPU", "RPM", "SD",   "USB", "PWM",   "PPS", "CRC",  "ICAO", "SIH",  "HAGL",  "FMU", "UTM",
+    "MAV", "FFT",  "AFS", "AMSL", "MSL",  "HDOP", "GPIO", "SITL", "ODID", "TCP", "UDP", "UART", "I2C", "IOMCU", "FTP", "NACK", "NED",  "RSSI", "OSD",   "MSP", "DMA",
+    "DFU", "DNA",  "EFI", "ISR",  "WDG",  "NMEA", "RTCM", "VTX",  "WMM",  "HW",  "SW",  "FW",   "RX",  "LLH",   "IP",  "IO",   "RF",   "LQ",   "DEVID",
 };
 
 Q_APPLICATION_STATIC(AudioOutput, _audioOutput);
 
-AudioOutput::AudioOutput(QObject *parent)
+AudioOutput::AudioOutput(QObject* parent)
     : QObject(parent)
-    // Auto-select a real engine, except under unit tests where the "none" backend avoids probing
-    // system plugins (e.g. speechd) that emit critical load errors and trip the strict log check.
-    , _engine(QGC::runningUnitTests()
-                  ? new QTextToSpeech(QStringLiteral("none"), this)
-                  : new QTextToSpeech(this))
+    , _engine(new QTextToSpeech(_engineName(), this))
 {
     // qCDebug(AudioOutputLog) << this;
+}
+
+QString AudioOutput::_engineName()
+{
+    // The "none" backend avoids probing system plugins (e.g. speechd) that emit critical load errors
+    // and trip the strict log check.
+    if (QGC::runningUnitTests()) {
+        return QStringLiteral("none");
+    }
+
+#ifdef QGC_PIPER_TTS
+    // Piper sounds far better than speechd's usual espeak-ng, but is only used if the user installed it.
+    if (PiperTtsEngine::isAvailable()) {
+        return QStringLiteral("piper");
+    }
+#endif
+
+    return QString();
+}
+
+void AudioOutput::_fallBackToDefaultEngine()
+{
+    if (_engine->engine() != QStringLiteral("piper")) {
+        return;
+    }
+
+    qCWarning(AudioOutputLog) << "Piper failed, falling back to the default TTS engine";
+    _textQueueSize = 0;
+    // The new engine only reports Ready after engineChanged, so its settings are applied then.
+    // QTextToSpeech carries the volume over to the new engine.
+    _engineSwitched = true;
+    (void) _engine->setEngine(QString());
 }
 
 AudioOutput::~AudioOutput()
@@ -54,7 +104,7 @@ AudioOutput::~AudioOutput()
     // qCDebug(AudioOutputLog) << this;
 }
 
-AudioOutput *AudioOutput::instance()
+AudioOutput* AudioOutput::instance()
 {
     return _audioOutput();
 }
@@ -77,14 +127,19 @@ void AudioOutput::init(Fact* volumeFact, Fact* mutedFact)
             _textQueueSize = 0;
             if (!_initialized) {
                 _finishInit();
+            } else if (_engineSwitched) {
+                _engineSwitched = false;
+                _applyEngineSettings();
             }
         }
         qCDebug(AudioOutputLog) << "TTS State changed to:" << state;
     });
 
-    (void) connect(_engine, &QTextToSpeech::errorOccurred, this, [this](QTextToSpeech::ErrorReason reason, const QString &errorString) {
+    (void) connect(_engine, &QTextToSpeech::errorOccurred, this, [this](QTextToSpeech::ErrorReason reason, const QString& errorString) {
         qCWarning(AudioOutputLog) << "TTS error occurred. Reason:" << reason << ", Message:" << errorString;
         _textQueueSize = 0;
+        // Switching engines from within the engine's own signal is unsafe, so do it afterwards.
+        (void) QMetaObject::invokeMethod(this, &AudioOutput::_fallBackToDefaultEngine, Qt::QueuedConnection);
     });
 
     // Decrement as each utterance leaves the queue so the counter tracks live backlog, not cumulative enqueues since drain.
@@ -94,10 +149,14 @@ void AudioOutput::init(Fact* volumeFact, Fact* mutedFact)
         }
     });
 
-    (void) connect(_engine, &QTextToSpeech::engineChanged, this, [this](const QString &engine) {
+    (void) connect(_engine, &QTextToSpeech::engineChanged, this, [this](const QString& engine) {
         qCDebug(AudioOutputLog) << "TTS Engine set to:" << engine;
         _applyEngineSettings();
     });
+
+    if (_engine->state() == QTextToSpeech::State::Error) {
+        _fallBackToDefaultEngine();
+    }
 
     if (_engine->state() == QTextToSpeech::State::Ready) {
         _finishInit();
@@ -109,8 +168,7 @@ void AudioOutput::init(Fact* volumeFact, Fact* mutedFact)
             // Skip under unit tests: the "none" backend never becomes Ready and the warning would trip the strict log check.
             QTimer::singleShot(kEngineInitWarnTimeout, this, [this]() {
                 if (!_initialized) {
-                    qCWarning(AudioOutputLog) << "No usable QTextToSpeech engine available. Engine:" << _engine->engine()
-                                              << "State:" << _engine->state()
+                    qCWarning(AudioOutputLog) << "No usable QTextToSpeech engine available. Engine:" << _engine->engine() << "State:" << _engine->state()
                                               << "Reason:" << _engine->errorReason() << _engine->errorString();
                 }
             });
@@ -122,22 +180,14 @@ void AudioOutput::_finishInit()
 {
     _applyEngineSettings();
 
-    (void) connect(_volumeFact, &Fact::valueChanged, this, [this]() {
-        _setVolume();
-    });
+    (void) connect(_volumeFact, &Fact::valueChanged, this, [this]() { _setVolume(); });
 
-    (void) connect(_mutedFact, &Fact::valueChanged, this, [this]() {
-        _setVolume();
-    });
+    (void) connect(_mutedFact, &Fact::valueChanged, this, [this]() { _setVolume(); });
 
     if (AudioOutputLog().isDebugEnabled()) {
-        (void) connect(_engine, &QTextToSpeech::localeChanged, this, [](const QLocale &locale) {
-            qCDebug(AudioOutputLog) << "TTS Locale change to:" << locale;
-        });
-        (void) connect(_engine, &QTextToSpeech::volumeChanged, this, [](double volume) {
-            qCDebug(AudioOutputLog) << "TTS Volume changed to:" << volume;
-        });
-        (void) connect(_engine, &QTextToSpeech::sayingWord, this, [](const QString &word, qsizetype id, qsizetype start, qsizetype length) {
+        (void) connect(_engine, &QTextToSpeech::localeChanged, this, [](const QLocale& locale) { qCDebug(AudioOutputLog) << "TTS Locale change to:" << locale; });
+        (void) connect(_engine, &QTextToSpeech::volumeChanged, this, [](double volume) { qCDebug(AudioOutputLog) << "TTS Volume changed to:" << volume; });
+        (void) connect(_engine, &QTextToSpeech::sayingWord, this, [](const QString& word, qsizetype id, qsizetype start, qsizetype length) {
             qCDebug(AudioOutputLog) << "TTS Saying:" << word << "ID:" << id << "Start:" << start << "Length:" << length;
         });
     }
@@ -202,7 +252,7 @@ void AudioOutput::_setVolume()
     qCDebug(AudioOutputLog) << "AudioOutput volume set to:" << volume << "%";
 }
 
-void AudioOutput::say(const QString &text, TextMods textMods)
+void AudioOutput::say(const QString& text, TextMods textMods)
 {
     if (!_initialized) {
         if (!QGC::runningUnitTests()) {
@@ -240,8 +290,7 @@ void AudioOutput::say(const QString &text, TextMods textMods)
 
         const qsizetype index = _engine->enqueue(outText);
         if (index < 0) {
-            qCWarning(AudioOutputLog) << "Failed to enqueue speech. State:" << _engine->state()
-                                      << "Reason:" << _engine->errorReason();
+            qCWarning(AudioOutputLog) << "Failed to enqueue speech. State:" << _engine->state() << "Reason:" << _engine->errorReason();
             return;
         }
 
@@ -265,44 +314,80 @@ void AudioOutput::testAudioOutput()
     say(testText);
 }
 
-QString AudioOutput::_fixTextMessageForAudio(const QString &string)
+QString AudioOutput::_fixTextMessageForAudio(const QString& string)
 {
     QString result = string;
-    result = _replaceAbbreviations(result);
+    // Before abbreviations: spelled acronyms end in '.', which would hide the word a hyphen is attached to.
     result = _replaceNegativeSigns(result);
+    result = _replaceAbbreviations(result);
     result = _replaceDecimalPoints(result);
     result = _replaceMeters(result);
     result = _convertMilliseconds(result);
     return result;
 }
 
-QString AudioOutput::_replaceAbbreviations(const QString &input)
+QString AudioOutput::_spokenAbbreviation(const QString& token)
 {
-    QStringList words = input.split(' ');
-    for (QString &word : words) {
-        const auto it = _textHash.constFind(word.toUpper());
-        if (it != _textHash.constEnd()) {
-            word = it.value();
-        }
+    const auto it = _textHash.constFind(token.toUpper());
+    if (it != _textHash.constEnd()) {
+        return it.value();
     }
 
-    return words.join(' ');
+    if (!_spelledAcronyms.contains(token)) {
+        return QString();
+    }
+
+    QString spelled;
+    spelled.reserve(token.size() * 2);
+    for (const QChar c : token) {
+        spelled.append(c);
+        spelled.append(QLatin1Char('.'));
+    }
+    return spelled;
 }
 
-QString AudioOutput::_replaceNegativeSigns(const QString &input)
+QString AudioOutput::_replaceAbbreviations(const QString& input)
 {
-    static const QRegularExpression negNumRegex(QStringLiteral("-\\s*(?=\\d)"));
-    Q_ASSERT(negNumRegex.isValid());
+    // Captures a whole identifier-like token, splitting off trailing instance digits ("EKF3" -> "EKF", "3").
+    static const QRegularExpression tokenRegex(QStringLiteral("(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*?)([0-9]*)(?![A-Za-z0-9_])"));
+
+    QString output;
+    output.reserve(input.size());
+    qsizetype last = 0;
+
+    QRegularExpressionMatchIterator it = tokenRegex.globalMatch(input);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch match = it.next();
+        const QString spoken = _spokenAbbreviation(match.captured(1));
+        if (spoken.isEmpty()) {
+            continue;
+        }
+
+        output.append(QStringView(input).mid(last, match.capturedStart() - last));
+        output.append(spoken);
+        if (match.capturedLength(2) > 0) {
+            output.append(QLatin1Char(' '));
+            output.append(match.capturedView(2));
+        }
+        last = match.capturedEnd();
+    }
+    output.append(QStringView(input).mid(last));
+
+    return output;
+}
+
+QString AudioOutput::_replaceNegativeSigns(const QString& input)
+{
+    static const QRegularExpression negNumRegex(QStringLiteral("(?<![A-Za-z0-9_])-\\s*(?=\\d)"));
 
     QString output = input;
     (void) output.replace(negNumRegex, "negative ");
     return output;
 }
 
-QString AudioOutput::_replaceDecimalPoints(const QString &input)
+QString AudioOutput::_replaceDecimalPoints(const QString& input)
 {
     static const QRegularExpression realNumRegex(QStringLiteral("([0-9]+)(\\.)([0-9]+)"));
-    Q_ASSERT(realNumRegex.isValid());
 
     QString output = input;
     QRegularExpressionMatch realNumRegexMatch = realNumRegex.match(output);
@@ -316,16 +401,16 @@ QString AudioOutput::_replaceDecimalPoints(const QString &input)
     return output;
 }
 
-QString AudioOutput::_replaceMeters(const QString &input)
+QString AudioOutput::_replaceMeters(const QString& input)
 {
     static const QRegularExpression realNumMeterRegex(QStringLiteral("[0-9]*\\.?[0-9]\\s?(m)([^A-Za-z]|$)"));
-    Q_ASSERT(realNumMeterRegex.isValid());
 
     QString output = input;
     QRegularExpressionMatch realNumMeterRegexMatch = realNumMeterRegex.match(output);
     while (realNumMeterRegexMatch.hasMatch()) {
         if (!realNumMeterRegexMatch.captured(1).isNull()) {
-            (void) output.replace(realNumMeterRegexMatch.capturedStart(1), realNumMeterRegexMatch.capturedEnd(1) - realNumMeterRegexMatch.capturedStart(1), QStringLiteral(" meters"));
+            (void) output.replace(
+                realNumMeterRegexMatch.capturedStart(1), realNumMeterRegexMatch.capturedEnd(1) - realNumMeterRegexMatch.capturedStart(1), QStringLiteral(" meters"));
         }
         realNumMeterRegexMatch = realNumMeterRegex.match(output);
     }
@@ -333,7 +418,7 @@ QString AudioOutput::_replaceMeters(const QString &input)
     return output;
 }
 
-QString AudioOutput::_convertMilliseconds(const QString &input)
+QString AudioOutput::_convertMilliseconds(const QString& input)
 {
     QString result = input;
 
@@ -362,10 +447,9 @@ QString AudioOutput::_convertMilliseconds(const QString &input)
     return result;
 }
 
-bool AudioOutput::_getMillisecondString(const QString &string, QString &match, int &number)
+bool AudioOutput::_getMillisecondString(const QString& string, QString& match, int& number)
 {
     static const QRegularExpression msRegex("((?<number>[0-9]+)ms)");
-    Q_ASSERT(msRegex.isValid());
 
     bool result = false;
 

@@ -1,29 +1,108 @@
 #include "SurveyComplexItem.h"
-#include "JsonParsing.h"
-#include "QGCGeo.h"
-#include "QGCQGeoCoordinate.h"
-#include "SettingsManager.h"
-#include "AppSettings.h"
-#include "PlanMasterController.h"
-#include "MissionItem.h"
-#include "AppMessages.h"
-#include "QGCApplication.h"
-#include "Vehicle.h"
-#include "QGCLoggingCategory.h"
 
-#include <QtGui/QPolygonF>
+#include <algorithm>
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QLineF>
+#include <QtGui/QPolygonF>
+
+#include "AppMessages.h"
+#include "AppSettings.h"
+#include "JsonParsing.h"
+#include "MissionItem.h"
+#include "PlanMasterController.h"
+#include "QGCApplication.h"
+#include "QGCGeo.h"
+#include "QGCLoggingCategory.h"
+#include "QGCPlanarGeometry.h"
+#include "QGCQGeoCoordinate.h"
+#include "SettingsManager.h"
+#include "Vehicle.h"
 
 QGC_LOGGING_CATEGORY(SurveyComplexItemLog, "Plan.SurveyComplexItem")
 
+namespace {
+
+using GeoTransect = QList<QGeoCoordinate>;
+using GeoTransectGroup = QList<GeoTransect>;
+using GeoTransectGroups = QList<GeoTransectGroup>;
+
+constexpr int maxSplitSpacingAttempts = 8;
+constexpr double splitSpacingGrowthMargin = 1.01;
+
+void reverseGroupDirection(GeoTransectGroup& group)
+{
+    std::reverse(group.begin(), group.end());
+    for (GeoTransect& transect : group) {
+        std::reverse(transect.begin(), transect.end());
+    }
+}
+
+void reverseAllGroupDirections(GeoTransectGroups& groups)
+{
+    for (GeoTransectGroup& group : groups) {
+        reverseGroupDirection(group);
+    }
+}
+
+/// Reorders the groups such that the route starts at the group end closest to the specified coordinate.
+void optimizeGroupsForShortestDistance(const QGeoCoordinate& distanceCoordinate, GeoTransectGroups& groups)
+{
+    if (groups.isEmpty()) {
+        return;
+    }
+
+    const GeoTransectGroup& firstGroup = groups.first();
+    const GeoTransectGroup& lastGroup = groups.last();
+    const double groupDistances[] = {
+        firstGroup.first().first().distanceTo(distanceCoordinate),
+        firstGroup.last().last().distanceTo(distanceCoordinate),
+        lastGroup.first().first().distanceTo(distanceCoordinate),
+        lastGroup.last().last().distanceTo(distanceCoordinate),
+    };
+
+    int shortestIndex = 0;
+    for (int index = 1; index < 4; ++index) {
+        if (groupDistances[index] < groupDistances[shortestIndex]) {
+            shortestIndex = index;
+        }
+    }
+
+    if (shortestIndex > 1) {
+        std::reverse(groups.begin(), groups.end());
+    }
+    if (shortestIndex & 1) {
+        reverseAllGroupDirections(groups);
+    }
+}
+
+qsizetype transectCount(const QList<QList<QLineF>>& lineGroups)
+{
+    qsizetype count = 0;
+    for (const QList<QLineF>& group : lineGroups) {
+        count += group.size();
+    }
+    return count;
+}
+
+void joinLineFragments(QList<QList<QLineF>>& lineGroups)
+{
+    for (QList<QLineF>& group : lineGroups) {
+        if (group.size() > 1) {
+            group = {QLineF(group.first().p1(), group.last().p2())};
+        }
+    }
+}
+
+}  // namespace
+
 SurveyComplexItem::SurveyComplexItem(PlanMasterController* masterController, bool flyView, const QString& kmlOrShpFile)
-    : TransectStyleComplexItem  (masterController, flyView, settingsGroup)
-    , _metaDataMap              (FactMetaData::createMapFromJsonFile(QStringLiteral(":/json/Survey.SettingsGroup.json"), this))
-    , _gridAngleFact            (settingsGroup, _metaDataMap[gridAngleName])
+    : TransectStyleComplexItem(masterController, flyView, settingsGroup)
+    , _metaDataMap(FactMetaData::createMapFromJsonFile(QStringLiteral(":/json/Survey.SettingsGroup.json"), this))
+    , _gridAngleFact(settingsGroup, _metaDataMap[gridAngleName])
     , _flyAlternateTransectsFact(settingsGroup, _metaDataMap[flyAlternateTransectsName])
-    , _splitConcavePolygonsFact (settingsGroup, _metaDataMap[splitConcavePolygonsName])
-    , _entryPoint               (EntryLocationTopLeft)
+    , _splitConcavePolygonsFact(settingsGroup, _metaDataMap[splitConcavePolygonsName])
+    , _entryPoint(EntryLocationTopLeft)
 {
     _editorQml = "qrc:/qml/QGroundControl/PlanView/SurveyItemEditor.qml";
 
@@ -37,18 +116,18 @@ SurveyComplexItem::SurveyComplexItem(PlanMasterController* masterController, boo
         _cameraCalc.distanceToSurface()->setRawValue(SettingsManager::instance()->appSettings()->defaultMissionItemAltitude()->rawValue());
     }
 
-    connect(&_gridAngleFact,            &Fact::valueChanged,                        this, &SurveyComplexItem::_setDirty);
-    connect(&_flyAlternateTransectsFact,&Fact::valueChanged,                        this, &SurveyComplexItem::_setDirty);
-    connect(&_splitConcavePolygonsFact, &Fact::valueChanged,                        this, &SurveyComplexItem::_setDirty);
-    connect(this,                       &SurveyComplexItem::refly90DegreesChanged,  this, &SurveyComplexItem::_setDirty);
+    connect(&_gridAngleFact, &Fact::rawValueChanged, this, &SurveyComplexItem::_setDirty);
+    connect(&_flyAlternateTransectsFact, &Fact::rawValueChanged, this, &SurveyComplexItem::_setDirty);
+    connect(&_splitConcavePolygonsFact, &Fact::rawValueChanged, this, &SurveyComplexItem::_setDirty);
+    connect(this, &SurveyComplexItem::refly90DegreesChanged, this, &SurveyComplexItem::_setDirty);
 
-    connect(&_gridAngleFact,            &Fact::valueChanged,                        this, &SurveyComplexItem::_rebuildTransects);
-    connect(&_flyAlternateTransectsFact,&Fact::valueChanged,                        this, &SurveyComplexItem::_rebuildTransects);
-    connect(&_splitConcavePolygonsFact, &Fact::valueChanged,                        this, &SurveyComplexItem::_rebuildTransects);
-    connect(this,                       &SurveyComplexItem::refly90DegreesChanged,  this, &SurveyComplexItem::_rebuildTransects);
+    connect(&_gridAngleFact, &Fact::valueChanged, this, &SurveyComplexItem::_rebuildTransects);
+    connect(&_flyAlternateTransectsFact, &Fact::valueChanged, this, &SurveyComplexItem::_rebuildTransects);
+    connect(&_splitConcavePolygonsFact, &Fact::valueChanged, this, &SurveyComplexItem::_rebuildTransects);
+    connect(this, &SurveyComplexItem::refly90DegreesChanged, this, &SurveyComplexItem::_rebuildTransects);
 
-    connect(&_surveyAreaPolygon,        &QGCMapPolygon::isValidChanged,             this, &SurveyComplexItem::_updateWizardMode);
-    connect(&_surveyAreaPolygon,        &QGCMapPolygon::traceModeChanged,           this, &SurveyComplexItem::_updateWizardMode);
+    connect(&_surveyAreaPolygon, &QGCMapPolygon::isValidChanged, this, &SurveyComplexItem::_updateWizardMode);
+    connect(&_surveyAreaPolygon, &QGCMapPolygon::traceModeChanged, this, &SurveyComplexItem::_updateWizardMode);
 
     if (!kmlOrShpFile.isEmpty()) {
         _surveyAreaPolygon.loadKMLOrSHPFile(kmlOrShpFile);
@@ -57,7 +136,7 @@ SurveyComplexItem::SurveyComplexItem(PlanMasterController* masterController, boo
     setDirty(false);
 }
 
-void SurveyComplexItem::save(QJsonArray&  planItems)
+void SurveyComplexItem::save(QJsonArray& planItems)
 {
     QJsonObject saveObject;
 
@@ -77,13 +156,13 @@ void SurveyComplexItem::_saveCommon(QJsonObject& saveObject)
 {
     TransectStyleComplexItem::_save(saveObject);
 
-    saveObject[JsonParsing::jsonVersionKey] =                    5;
-    saveObject[VisualMissionItem::jsonTypeKey] =                VisualMissionItem::jsonTypeComplexItemValue;
-    saveObject[ComplexMissionItem::jsonComplexItemTypeKey] =    jsonComplexItemTypeValue;
-    saveObject[_jsonGridAngleKey] =                             _gridAngleFact.rawValue().toDouble();
-    saveObject[_jsonFlyAlternateTransectsKey] =                 _flyAlternateTransectsFact.rawValue().toBool();
-    saveObject[_jsonSplitConcavePolygonsKey] =                  _splitConcavePolygonsFact.rawValue().toBool();
-    saveObject[_jsonEntryPointKey] =                            _entryPoint;
+    saveObject[JsonParsing::jsonVersionKey] = 5;
+    saveObject[VisualMissionItem::jsonTypeKey] = VisualMissionItem::jsonTypeComplexItemValue;
+    saveObject[ComplexMissionItem::jsonComplexItemTypeKey] = jsonComplexItemTypeValue;
+    saveObject[_jsonGridAngleKey] = _gridAngleFact.rawValue().toDouble();
+    saveObject[_jsonFlyAlternateTransectsKey] = _flyAlternateTransectsFact.rawValue().toBool();
+    saveObject[_jsonSplitConcavePolygonsKey] = _splitConcavePolygonsFact.rawValue().toBool();
+    saveObject[_jsonEntryPointKey] = _entryPoint;
 
     // Polygon shape
     _surveyAreaPolygon.saveToJson(saveObject);
@@ -95,7 +174,7 @@ void SurveyComplexItem::loadPreset(const QString& presetName)
 
     QJsonObject presetObject = _loadPresetJson(presetName);
     if (!_loadV4V5(presetObject, 0, errorString, 5, true /* forPresets */)) {
-        QGC::showAppMessage(QStringLiteral("Internal Error: Preset load failed. Name: %1 Error: %2").arg(presetName).arg(errorString));
+        QGC::showAppMessage(tr("Internal Error: Preset load failed. Name: %1 Error: %2").arg(presetName).arg(errorString));
     }
     _rebuildTransects();
 }
@@ -110,7 +189,7 @@ bool SurveyComplexItem::load(const QJsonObject& complexObject, int sequenceNumbe
 {
     // We need to pull version first to determine what validation/conversion needs to be performed
     QList<JsonParsing::KeyValidateInfo> versionKeyInfoList = {
-        { JsonParsing::jsonVersionKey, QJsonValue::Double, true },
+        {JsonParsing::jsonVersionKey, QJsonValue::Double, true},
     };
     if (!JsonParsing::validateKeys(complexObject, versionKeyInfoList, errorString)) {
         return false;
@@ -155,6 +234,7 @@ bool SurveyComplexItem::load(const QJsonObject& complexObject, int sequenceNumbe
 
 bool SurveyComplexItem::_loadV4V5(const QJsonObject& complexObject, int sequenceNumber, QString& errorString, int version, bool forPresets)
 {
+    // clang-format off
     QList<JsonParsing::KeyValidateInfo> keyInfoList = {
         { VisualMissionItem::jsonTypeKey,               QJsonValue::String, true },
         { ComplexMissionItem::jsonComplexItemTypeKey,   QJsonValue::String, true },
@@ -162,9 +242,10 @@ bool SurveyComplexItem::_loadV4V5(const QJsonObject& complexObject, int sequence
         { _jsonGridAngleKey,                            QJsonValue::Double, true },
         { _jsonFlyAlternateTransectsKey,                QJsonValue::Bool,   false },
     };
+    // clang-format on
 
-    if(version == 5) {
-        JsonParsing::KeyValidateInfo jSplitPolygon = { _jsonSplitConcavePolygonsKey, QJsonValue::Bool, true };
+    if (version == 5) {
+        JsonParsing::KeyValidateInfo jSplitPolygon = {_jsonSplitConcavePolygonsKey, QJsonValue::Bool, true};
         keyInfoList.append(jSplitPolygon);
     }
 
@@ -195,12 +276,11 @@ bool SurveyComplexItem::_loadV4V5(const QJsonObject& complexObject, int sequence
         return false;
     }
 
-    _gridAngleFact.setRawValue              (complexObject[_jsonGridAngleKey].toDouble());
-    _flyAlternateTransectsFact.setRawValue  (complexObject[_jsonFlyAlternateTransectsKey].toBool(false));
+    _gridAngleFact.setRawValue(complexObject[_jsonGridAngleKey].toDouble());
+    _flyAlternateTransectsFact.setRawValue(complexObject[_jsonFlyAlternateTransectsKey].toBool(false));
 
-    if (version == 5) {
-        _splitConcavePolygonsFact.setRawValue   (complexObject[_jsonSplitConcavePolygonsKey].toBool(true));
-    }
+    // The key is missing from version 4 plans; default it off rather than inheriting the last used value
+    _splitConcavePolygonsFact.setRawValue(complexObject[_jsonSplitConcavePolygonsKey].toBool(false));
 
     _entryPoint = complexObject[_jsonEntryPointKey].toInt();
 
@@ -211,6 +291,7 @@ bool SurveyComplexItem::_loadV4V5(const QJsonObject& complexObject, int sequence
 
 bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNumber, QString& errorString)
 {
+    // clang-format off
     QList<JsonParsing::KeyValidateInfo> mainKeyInfoList = {
         { VisualMissionItem::jsonTypeKey,               QJsonValue::String, true },
         { ComplexMissionItem::jsonComplexItemTypeKey,   QJsonValue::String, true },
@@ -224,6 +305,7 @@ bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNu
         { _jsonV3Refly90DegreesKey,                     QJsonValue::Bool,   false },
         { _jsonV3CameraTriggerInTurnaroundKey,          QJsonValue::Bool,   false },    // Should really be required, but it was missing from initial code due to bug
     };
+    // clang-format on
     if (!JsonParsing::validateKeys(complexObject, mainKeyInfoList, errorString)) {
         return false;
     }
@@ -239,15 +321,18 @@ bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNu
 
     setSequenceNumber(sequenceNumber);
 
-    _hoverAndCaptureFact.setRawValue            (complexObject[_jsonV3HoverAndCaptureKey].toBool(false));
-    _refly90DegreesFact.setRawValue             (complexObject[_jsonV3Refly90DegreesKey].toBool(false));
-    _cameraTriggerInTurnAroundFact.setRawValue  (complexObject[_jsonV3CameraTriggerInTurnaroundKey].toBool(true));
+    _hoverAndCaptureFact.setRawValue(complexObject[_jsonV3HoverAndCaptureKey].toBool(false));
+    _refly90DegreesFact.setRawValue(complexObject[_jsonV3Refly90DegreesKey].toBool(false));
+    _cameraTriggerInTurnAroundFact.setRawValue(complexObject[_jsonV3CameraTriggerInTurnaroundKey].toBool(true));
+    _splitConcavePolygonsFact.setRawValue(false);
 
-    _cameraCalc.valueSetIsDistance()->setRawValue   (complexObject[_jsonV3FixedValueIsAltitudeKey].toBool(true));
-    _cameraCalc.setDistanceMode(complexObject[_jsonV3GridAltitudeRelativeKey].toBool(true) ? QGroundControlQmlGlobal::AltitudeFrameRelative : QGroundControlQmlGlobal::AltitudeFrameAbsolute);
+    _cameraCalc.valueSetIsDistance()->setRawValue(complexObject[_jsonV3FixedValueIsAltitudeKey].toBool(true));
+    _cameraCalc.setDistanceMode(
+        complexObject[_jsonV3GridAltitudeRelativeKey].toBool(true) ? QGroundControlQmlGlobal::AltitudeFrameRelative : QGroundControlQmlGlobal::AltitudeFrameAbsolute);
 
     bool manualGrid = complexObject[_jsonV3ManualGridKey].toBool(true);
 
+    // clang-format off
     QList<JsonParsing::KeyValidateInfo> gridKeyInfoList = {
         { _jsonV3GridAltitudeKey,           QJsonValue::Double, true },
         { _jsonV3GridAltitudeRelativeKey,   QJsonValue::Bool,   true },
@@ -256,14 +341,15 @@ bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNu
         { _jsonEntryPointKey,               QJsonValue::Double, false },
         { _jsonV3TurnaroundDistKey,         QJsonValue::Double, true },
     };
+    // clang-format on
     QJsonObject gridObject = complexObject[_jsonV3GridObjectKey].toObject();
     if (!JsonParsing::validateKeys(gridObject, gridKeyInfoList, errorString)) {
         _ignoreRecalc = false;
         return false;
     }
 
-    _gridAngleFact.setRawValue          (gridObject[_jsonV3GridAngleKey].toDouble());
-    _turnAroundDistanceFact.setRawValue (gridObject[_jsonV3TurnaroundDistKey].toDouble());
+    _gridAngleFact.setRawValue(gridObject[_jsonV3GridAngleKey].toDouble());
+    _turnAroundDistanceFact.setRawValue(gridObject[_jsonV3TurnaroundDistKey].toDouble());
 
     if (gridObject.contains(_jsonEntryPointKey)) {
         _entryPoint = gridObject[_jsonEntryPointKey].toInt();
@@ -271,9 +357,9 @@ bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNu
         _entryPoint = EntryLocationTopRight;
     }
 
-    _cameraCalc.distanceToSurface()->setRawValue        (gridObject[_jsonV3GridAltitudeKey].toDouble());
-    _cameraCalc.adjustedFootprintSide()->setRawValue    (gridObject[_jsonV3GridSpacingKey].toDouble());
-    _cameraCalc.adjustedFootprintFrontal()->setRawValue (complexObject[_jsonV3CameraTriggerDistanceKey].toDouble());
+    _cameraCalc.distanceToSurface()->setRawValue(gridObject[_jsonV3GridAltitudeKey].toDouble());
+    _cameraCalc.adjustedFootprintSide()->setRawValue(gridObject[_jsonV3GridSpacingKey].toDouble());
+    _cameraCalc.adjustedFootprintFrontal()->setRawValue(complexObject[_jsonV3CameraTriggerDistanceKey].toDouble());
 
     if (manualGrid) {
         _cameraCalc.setCameraBrand(CameraCalc::canonicalManualCameraName());
@@ -293,6 +379,7 @@ bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNu
             cameraObject.remove(incorrectImageSideOverlap);
         }
 
+        // clang-format off
         QList<JsonParsing::KeyValidateInfo> cameraKeyInfoList = {
             { _jsonV3GroundResolutionKey,           QJsonValue::Double, true },
             { _jsonV3FrontalOverlapKey,             QJsonValue::Double, true },
@@ -306,23 +393,24 @@ bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNu
             { _jsonV3CameraOrientationLandscapeKey, QJsonValue::Bool,   true },
             { _jsonV3CameraMinTriggerIntervalKey,   QJsonValue::Double, false },
         };
+        // clang-format on
         if (!JsonParsing::validateKeys(cameraObject, cameraKeyInfoList, errorString)) {
             _ignoreRecalc = false;
             return false;
         }
 
-        _cameraCalc.landscape()->setRawValue            (cameraObject[_jsonV3CameraOrientationLandscapeKey].toBool(true));
-        _cameraCalc.frontalOverlap()->setRawValue       (cameraObject[_jsonV3FrontalOverlapKey].toInt());
-        _cameraCalc.sideOverlap()->setRawValue          (cameraObject[_jsonV3SideOverlapKey].toInt());
-        _cameraCalc.sensorWidth()->setRawValue          (cameraObject[_jsonV3CameraSensorWidthKey].toDouble());
-        _cameraCalc.sensorHeight()->setRawValue         (cameraObject[_jsonV3CameraSensorHeightKey].toDouble());
-        _cameraCalc.focalLength()->setRawValue          (cameraObject[_jsonV3CameraFocalLengthKey].toDouble());
-        _cameraCalc.imageWidth()->setRawValue           (cameraObject[_jsonV3CameraResolutionWidthKey].toInt());
-        _cameraCalc.imageHeight()->setRawValue          (cameraObject[_jsonV3CameraResolutionHeightKey].toInt());
-        _cameraCalc.minTriggerInterval()->setRawValue   (cameraObject[_jsonV3CameraMinTriggerIntervalKey].toDouble(0));
-        _cameraCalc.imageDensity()->setRawValue         (cameraObject[_jsonV3GroundResolutionKey].toDouble());
-        _cameraCalc.fixedOrientation()->setRawValue     (false);
-        _cameraCalc._setCameraNameFromV3TransectLoad    (cameraObject[_jsonV3CameraNameKey].toString());
+        _cameraCalc.landscape()->setRawValue(cameraObject[_jsonV3CameraOrientationLandscapeKey].toBool(true));
+        _cameraCalc.frontalOverlap()->setRawValue(cameraObject[_jsonV3FrontalOverlapKey].toInt());
+        _cameraCalc.sideOverlap()->setRawValue(cameraObject[_jsonV3SideOverlapKey].toInt());
+        _cameraCalc.sensorWidth()->setRawValue(cameraObject[_jsonV3CameraSensorWidthKey].toDouble());
+        _cameraCalc.sensorHeight()->setRawValue(cameraObject[_jsonV3CameraSensorHeightKey].toDouble());
+        _cameraCalc.focalLength()->setRawValue(cameraObject[_jsonV3CameraFocalLengthKey].toDouble());
+        _cameraCalc.imageWidth()->setRawValue(cameraObject[_jsonV3CameraResolutionWidthKey].toInt());
+        _cameraCalc.imageHeight()->setRawValue(cameraObject[_jsonV3CameraResolutionHeightKey].toInt());
+        _cameraCalc.minTriggerInterval()->setRawValue(cameraObject[_jsonV3CameraMinTriggerIntervalKey].toDouble(0));
+        _cameraCalc.imageDensity()->setRawValue(cameraObject[_jsonV3GroundResolutionKey].toDouble());
+        _cameraCalc.fixedOrientation()->setRawValue(false);
+        _cameraCalc._setCameraNameFromV3TransectLoad(cameraObject[_jsonV3CameraNameKey].toString());
     }
 
     // Polygon shape
@@ -342,113 +430,6 @@ bool SurveyComplexItem::_loadV3(const QJsonObject& complexObject, int sequenceNu
     return true;
 }
 
-/// Reverse the order of the transects. First transect becomes last and so forth.
-void SurveyComplexItem::_reverseTransectOrder(QList<QList<QGeoCoordinate>>& transects)
-{
-    QList<QList<QGeoCoordinate>> rgReversedTransects;
-    for (int i=transects.count() - 1; i>=0; i--) {
-        rgReversedTransects.append(transects[i]);
-    }
-    transects = rgReversedTransects;
-}
-
-/// Reverse the order of all points within each transect, First point becomes last and so forth.
-void SurveyComplexItem::_reverseInternalTransectPoints(QList<QList<QGeoCoordinate>>& transects)
-{
-    for (int i=0; i<transects.count(); i++) {
-        QList<QGeoCoordinate> rgReversedCoords;
-        QList<QGeoCoordinate>& rgOriginalCoords = transects[i];
-        for (int j=rgOriginalCoords.count()-1; j>=0; j--) {
-            rgReversedCoords.append(rgOriginalCoords[j]);
-        }
-        transects[i] = rgReversedCoords;
-    }
-}
-
-/// Reorders the transects such that the first transect is the shortest distance to the specified coordinate
-/// and the first point within that transect is the shortest distance to the specified coordinate.
-///     @param distanceCoord Coordinate to measure distance against
-///     @param transects Transects to test and reorder
-void SurveyComplexItem::_optimizeTransectsForShortestDistance(const QGeoCoordinate& distanceCoord, QList<QList<QGeoCoordinate>>& transects)
-{
-    double rgTransectDistance[4];
-    rgTransectDistance[0] = transects.first().first().distanceTo(distanceCoord);
-    rgTransectDistance[1] = transects.first().last().distanceTo(distanceCoord);
-    rgTransectDistance[2] = transects.last().first().distanceTo(distanceCoord);
-    rgTransectDistance[3] = transects.last().last().distanceTo(distanceCoord);
-
-    int shortestIndex = 0;
-    double shortestDistance = rgTransectDistance[0];
-    for (int i=1; i<3; i++) {
-        if (rgTransectDistance[i] < shortestDistance) {
-            shortestIndex = i;
-            shortestDistance = rgTransectDistance[i];
-        }
-    }
-
-    if (shortestIndex > 1) {
-        // We need to reverse the order of segments
-        _reverseTransectOrder(transects);
-    }
-    if (shortestIndex & 1) {
-        // We need to reverse the points within each segment
-        _reverseInternalTransectPoints(transects);
-    }
-}
-
-qreal SurveyComplexItem::_ccw(QPointF pt1, QPointF pt2, QPointF pt3)
-{
-    return (pt2.x()-pt1.x())*(pt3.y()-pt1.y()) - (pt2.y()-pt1.y())*(pt3.x()-pt1.x());
-}
-
-qreal SurveyComplexItem::_dp(QPointF pt1, QPointF pt2)
-{
-    return (pt2.x()-pt1.x())/qSqrt((pt2.x()-pt1.x())*(pt2.x()-pt1.x()) + (pt2.y()-pt1.y())*(pt2.y()-pt1.y()));
-}
-
-void SurveyComplexItem::_swapPoints(QList<QPointF>& points, int index1, int index2)
-{
-    QPointF temp = points[index1];
-    points[index1] = points[index2];
-    points[index2] = temp;
-}
-
-/// Returns true if the current grid angle generates north/south oriented transects
-bool SurveyComplexItem::_gridAngleIsNorthSouthTransects()
-{
-    // Grid angle ranges from -360<->360
-    double gridAngle = qAbs(_gridAngleFact.rawValue().toDouble());
-    return gridAngle < 45.0 || (gridAngle > 360.0 - 45.0) || (gridAngle > 90.0 + 45.0 && gridAngle < 270.0 - 45.0);
-}
-
-void SurveyComplexItem::_adjustTransectsToEntryPointLocation(QList<QList<QGeoCoordinate>>& transects)
-{
-    if (transects.count() == 0) {
-        return;
-    }
-
-    bool reversePoints = false;
-    bool reverseTransects = false;
-
-    if (_entryPoint == EntryLocationBottomLeft || _entryPoint == EntryLocationBottomRight) {
-        reversePoints = true;
-    }
-    if (_entryPoint == EntryLocationTopRight || _entryPoint == EntryLocationBottomRight) {
-        reverseTransects = true;
-    }
-
-    if (reversePoints) {
-        qCDebug(SurveyComplexItemLog) << "_adjustTransectsToEntryPointLocation Reverse Points";
-        _reverseInternalTransectPoints(transects);
-    }
-    if (reverseTransects) {
-        qCDebug(SurveyComplexItemLog) << "_adjustTransectsToEntryPointLocation Reverse Transects";
-        _reverseTransectOrder(transects);
-    }
-
-    qCDebug(SurveyComplexItemLog) << "_adjustTransectsToEntryPointLocation Modified entry point:entryLocation" << transects.first().first() << _entryPoint;
-}
-
 QPointF SurveyComplexItem::_rotatePoint(const QPointF& point, const QPointF& origin, double angle)
 {
     QPointF rotated;
@@ -460,132 +441,21 @@ QPointF SurveyComplexItem::_rotatePoint(const QPointF& point, const QPointF& ori
     return rotated;
 }
 
-void SurveyComplexItem::_intersectLinesWithRect(const QList<QLineF>& lineList, const QRectF& boundRect, QList<QLineF>& resultLines)
+void SurveyComplexItem::_intersectLinesWithPolygon(const QList<QLineF>& lineList, const QPolygonF& polygon, QList<QList<QLineF>>& resultLineGroups)
 {
-    QLineF topLine      (boundRect.topLeft(),       boundRect.topRight());
-    QLineF bottomLine   (boundRect.bottomLeft(),    boundRect.bottomRight());
-    QLineF leftLine     (boundRect.topLeft(),       boundRect.bottomLeft());
-    QLineF rightLine    (boundRect.topRight(),      boundRect.bottomRight());
+    resultLineGroups.clear();
 
-    for (int i=0; i<lineList.count(); i++) {
-        QPointF intersectPoint;
-        QLineF intersectLine;
-        const QLineF& line = lineList[i];
-
-        auto isLineBoundedIntersect = [&line, &intersectPoint](const QLineF& linePosition) {
-            return line.intersects(linePosition, &intersectPoint) == QLineF::BoundedIntersection;
-        };
-
-        int foundCount = 0;
-        if (isLineBoundedIntersect(topLine)) {
-            intersectLine.setP1(intersectPoint);
-            foundCount++;
-        }
-        if (isLineBoundedIntersect(rightLine)) {
-            if (foundCount == 0) {
-                intersectLine.setP1(intersectPoint);
-            } else {
-                if (foundCount != 1) {
-                    qWarning() << "Found more than two intersecting points";
-                }
-                intersectLine.setP2(intersectPoint);
-            }
-            foundCount++;
-        }
-        if (isLineBoundedIntersect(bottomLine)) {
-            if (foundCount == 0) {
-                intersectLine.setP1(intersectPoint);
-            } else {
-                if (foundCount != 1) {
-                    qWarning() << "Found more than two intersecting points";
-                }
-                intersectLine.setP2(intersectPoint);
-            }
-            foundCount++;
-        }
-        if (isLineBoundedIntersect(leftLine)) {
-            if (foundCount == 0) {
-                intersectLine.setP1(intersectPoint);
-            } else {
-                if (foundCount != 1) {
-                    qWarning() << "Found more than two intersecting points";
-                }
-                intersectLine.setP2(intersectPoint);
-            }
-            foundCount++;
+    const bool splitConcavePolygons = _splitConcavePolygonsFact.rawValue().toBool();
+    for (const QList<QLineF>& clippedLines : QGCPlanarGeometry::intersectLines(lineList, polygon)) {
+        if (clippedLines.isEmpty()) {
+            continue;
         }
 
-        if (foundCount == 2) {
-            resultLines += intersectLine;
-        }
-    }
-}
-
-void SurveyComplexItem::_intersectLinesWithPolygon(const QList<QLineF>& lineList, const QPolygonF& polygon, QList<QLineF>& resultLines)
-{
-    resultLines.clear();
-
-    for (int i=0; i<lineList.count(); i++) {
-        const QLineF& line = lineList[i];
-        QList<QPointF> intersections;
-
-        // Intersect the line with all the polygon edges
-        for (int j=0; j<polygon.count()-1; j++) {
-            QPointF intersectPoint;
-            QLineF polygonLine = QLineF(polygon[j], polygon[j+1]);
-
-            auto intersect = line.intersects(polygonLine, &intersectPoint);
-            if (intersect == QLineF::BoundedIntersection) {
-                if (!intersections.contains(intersectPoint)) {
-                    intersections.append(intersectPoint);
-                }
-            }
-        }
-
-        // We now have one or more intersection points all along the same line. Find the two
-        // which are furthest away from each other to form the transect.
-        if (intersections.count() > 1) {
-            QPointF firstPoint;
-            QPointF secondPoint;
-            double currentMaxDistance = 0;
-
-            for (int intersectionIndex=0; intersectionIndex<intersections.count(); intersectionIndex++) {
-                for (int compareIndex=0; compareIndex<intersections.count(); compareIndex++) {
-                    QLineF lineTest(intersections[intersectionIndex], intersections[compareIndex]);
-                    double newMaxDistance = lineTest.length();
-                    if (newMaxDistance > currentMaxDistance) {
-                        firstPoint = intersections[intersectionIndex];
-                        secondPoint = intersections[compareIndex];
-                        currentMaxDistance = newMaxDistance;
-                    }
-                }
-            }
-
-            resultLines += QLineF(firstPoint, secondPoint);
-        }
-    }
-}
-
-/// Adjust the line segments such that they are all going the same direction with respect to going from P1->P2
-void SurveyComplexItem::_adjustLineDirection(const QList<QLineF>& lineList, QList<QLineF>& resultLines)
-{
-    qreal firstAngle = 0;
-    for (int i=0; i<lineList.count(); i++) {
-        const QLineF& line = lineList[i];
-        QLineF adjustedLine;
-
-        if (i == 0) {
-            firstAngle = line.angle();
-        }
-
-        if (qAbs(line.angle() - firstAngle) > 1.0) {
-            adjustedLine.setP1(line.p2());
-            adjustedLine.setP2(line.p1());
+        if (splitConcavePolygons) {
+            resultLineGroups.append(clippedLines);
         } else {
-            adjustedLine = line;
+            resultLineGroups.append({QLineF(clippedLines.first().p1(), clippedLines.last().p2())});
         }
-
-        resultLines += adjustedLine;
     }
 }
 
@@ -600,25 +470,9 @@ double SurveyComplexItem::_clampGridAngle90(double gridAngle)
     return gridAngle;
 }
 
-bool SurveyComplexItem::_nextTransectCoord(const QList<QGeoCoordinate>& transectPoints, int pointIndex, QGeoCoordinate& coord)
-{
-    if (pointIndex > transectPoints.count()) {
-        qWarning() << "Bad grid generation";
-        return false;
-    }
-
-    coord = transectPoints[pointIndex];
-    return true;
-}
-
 bool SurveyComplexItem::_hasTurnaround(void) const
 {
     return _turnAroundDistance() > 0;
-}
-
-double SurveyComplexItem::_turnaroundDistance(void) const
-{
-    return _turnAroundDistanceFact.rawValue().toDouble();
 }
 
 void SurveyComplexItem::_rebuildTransectsPhase1(void)
@@ -651,7 +505,7 @@ void SurveyComplexItem::_rebuildTransectsPhase1WorkerSinglePolygon(bool refly)
     QList<QPointF> polygonPoints;
     QGeoCoordinate tangentOrigin = _surveyAreaPolygon.pathModel().value<QGCQGeoCoordinate*>(0)->coordinate();
     qCDebug(SurveyComplexItemLog) << "_rebuildTransectsPhase1 Convert polygon to NED - _surveyAreaPolygon.count():tangentOrigin" << _surveyAreaPolygon.count() << tangentOrigin;
-    for (int i=0; i<_surveyAreaPolygon.count(); i++) {
+    for (int i = 0; i < _surveyAreaPolygon.count(); i++) {
         double y, x, down;
         QGeoCoordinate vertex = _surveyAreaPolygon.pathModel().value<QGCQGeoCoordinate*>(i)->coordinate();
         if (i == 0) {
@@ -679,14 +533,15 @@ void SurveyComplexItem::_rebuildTransectsPhase1WorkerSinglePolygon(bool refly)
 
     qCDebug(SurveyComplexItemLog) << "_rebuildTransectsPhase1 Polygon";
     QPolygonF polygon;
-    for (int i=0; i<polygonPoints.count(); i++) {
+    for (int i = 0; i < polygonPoints.count(); i++) {
         qCDebug(SurveyComplexItemLog) << "Vertex" << polygonPoints[i];
         polygon << polygonPoints[i];
     }
     polygon << polygonPoints[0];
     QRectF boundingRect = polygon.boundingRect();
     QPointF boundingCenter = boundingRect.center();
-    qCDebug(SurveyComplexItemLog) << "Bounding rect" << boundingRect.topLeft().x() << boundingRect.topLeft().y() << boundingRect.bottomRight().x() << boundingRect.bottomRight().y();
+    qCDebug(SurveyComplexItemLog) << "Bounding rect" << boundingRect.topLeft().x() << boundingRect.topLeft().y() << boundingRect.bottomRight().x()
+                                  << boundingRect.bottomRight().y();
 
     // Create set of rotated parallel lines within the expanded bounding rect. Make the lines larger than the
     // bounding box to guarantee intersection.
@@ -705,13 +560,25 @@ void SurveyComplexItem::_rebuildTransectsPhase1WorkerSinglePolygon(bool refly)
         return;
     }
 
+    const auto generateSweepLines = [this, boundingCenter, gridAngle, maxWidth](double spacing) {
+        QList<QLineF> lines;
+        const double halfWidth = maxWidth / 2.0;
+        const double transectXMax = boundingCenter.x() + halfWidth;
+        for (double transectX = boundingCenter.x() - halfWidth; transectX < transectXMax; transectX += spacing) {
+            const double transectYTop = boundingCenter.y() - halfWidth;
+            const double transectYBottom = boundingCenter.y() + halfWidth;
+            lines.append(
+                QLineF(_rotatePoint(QPointF(transectX, transectYTop), boundingCenter, gridAngle), _rotatePoint(QPointF(transectX, transectYBottom), boundingCenter, gridAngle)));
+        }
+        return lines;
+    };
+
     if (gridSpacing <= 0) {
         // Invalid spacing: seed one center line so the < 2 fallback produces a single center transect.
         qCWarning(SurveyComplexItemLog) << "Grid spacing" << gridSpacing << "is invalid, falling back to single center transect";
         const double halfW = maxWidth / 2.0;
-        lineList += QLineF(
-            _rotatePoint(QPointF(boundingCenter.x(), boundingCenter.y() - halfW), boundingCenter, gridAngle),
-            _rotatePoint(QPointF(boundingCenter.x(), boundingCenter.y() + halfW), boundingCenter, gridAngle));
+        lineList += QLineF(_rotatePoint(QPointF(boundingCenter.x(), boundingCenter.y() - halfW), boundingCenter, gridAngle),
+                           _rotatePoint(QPointF(boundingCenter.x(), boundingCenter.y() + halfW), boundingCenter, gridAngle));
     } else {
         // Cap spacing so the sweep never generates more than maxTransectCount transects.
         // Uses diagonal (not maxWidth) so the count reflects actual polygon-crossing transects.
@@ -720,31 +587,33 @@ void SurveyComplexItem::_rebuildTransectsPhase1WorkerSinglePolygon(bool refly)
             gridSpacing = diagonal / maxTransectCount;
         }
 
-        double halfWidth = maxWidth / 2.0;
-        double transectX = boundingCenter.x() - halfWidth;
-        double transectXMax = transectX + maxWidth;
-        while (transectX < transectXMax) {
-            double transectYTop = boundingCenter.y() - halfWidth;
-            double transectYBottom = boundingCenter.y() + halfWidth;
-
-            lineList += QLineF(_rotatePoint(QPointF(transectX, transectYTop), boundingCenter, gridAngle), _rotatePoint(QPointF(transectX, transectYBottom), boundingCenter, gridAngle));
-            transectX += gridSpacing;
-        }
+        lineList = generateSweepLines(gridSpacing);
     }
 
-    // Now intersect the lines with the polygon
-    QList<QLineF> intersectLines;
-#if 1
-    _intersectLinesWithPolygon(lineList, polygon, intersectLines);
-#else
-    // This is handy for debugging grid problems, not for release
-    intersectLines = lineList;
-#endif
+    // Now intersect the lines with the polygon. Fragments from the same sweep line stay grouped so that
+    // route ordering reverses complete sweeps and turnarounds are only added at the ends of each sweep.
+    QList<QList<QLineF>> sweepLineGroups;
+    _intersectLinesWithPolygon(lineList, polygon, sweepLineGroups);
+
+    // Split sweeps can produce several transects per sweep line, so the spacing cap above may not be enough
+    if (_splitConcavePolygonsFact.rawValue().toBool() && (gridSpacing > 0)) {
+        const double requestedGridSpacing = gridSpacing;
+        qsizetype splitTransectCount = transectCount(sweepLineGroups);
+        for (int attempt = 0; (attempt < maxSplitSpacingAttempts) && (splitTransectCount > maxTransectCount); ++attempt) {
+            gridSpacing *= (static_cast<double>(splitTransectCount) / maxTransectCount) * splitSpacingGrowthMargin;
+            lineList = generateSweepLines(gridSpacing);
+            _intersectLinesWithPolygon(lineList, polygon, sweepLineGroups);
+            splitTransectCount = transectCount(sweepLineGroups);
+        }
+        if ((gridSpacing != requestedGridSpacing) && (splitTransectCount <= maxTransectCount)) {
+            qCWarning(SurveyComplexItemLog) << "Transect spacing" << requestedGridSpacing << "raised to" << gridSpacing << "to limit split transect count to" << maxTransectCount;
+        }
+    }
 
     // Less than two transects intersected with the polygon:
     //      Create a single transect which goes through the center of the polygon
     //      Intersect it with the polygon
-    if (intersectLines.count() < 2) {
+    if (transectCount(sweepLineGroups) < 2) {
         _surveyAreaPolygon.center();
         QLineF firstLine = lineList.first();
         QPointF lineCenter = firstLine.pointAt(0.5);
@@ -752,77 +621,96 @@ void SurveyComplexItem::_rebuildTransectsPhase1WorkerSinglePolygon(bool refly)
         firstLine.translate(centerOffset);
         lineList.clear();
         lineList.append(firstLine);
-        intersectLines = lineList;
-        _intersectLinesWithPolygon(lineList, polygon, intersectLines);
+        _intersectLinesWithPolygon(lineList, polygon, sweepLineGroups);
     }
 
-    // Make sure all lines are going the same direction. Polygon intersection leads to lines which
-    // can be in varied directions depending on the order of the intesecting sides.
-    QList<QLineF> resultLines;
-    _adjustLineDirection(intersectLines, resultLines);
+    if (transectCount(sweepLineGroups) > maxTransectCount) {
+        qCWarning(SurveyComplexItemLog) << "Unable to limit split transect count to" << maxTransectCount << "joining fragments instead";
+        joinLineFragments(sweepLineGroups);
+    }
 
     // Convert from NED to Geo
-    QList<QList<QGeoCoordinate>> transects;
-    for (const QLineF& line : resultLines) {
-        QGeoCoordinate          coord;
-        QList<QGeoCoordinate>   transect;
+    GeoTransectGroups transectGroups;
+    transectGroups.reserve(sweepLineGroups.size());
+    for (const QList<QLineF>& lineGroup : sweepLineGroups) {
+        GeoTransectGroup transectGroup;
+        transectGroup.reserve(lineGroup.size());
+        for (const QLineF& line : lineGroup) {
+            QGeoCoordinate coord;
+            GeoTransect transect;
 
-        QGCGeo::convertNedToGeo(line.p1().y(), line.p1().x(), 0, tangentOrigin, coord);
-        transect.append(coord);
-        QGCGeo::convertNedToGeo(line.p2().y(), line.p2().x(), 0, tangentOrigin, coord);
-        transect.append(coord);
+            QGCGeo::convertNedToGeo(line.p1().y(), line.p1().x(), 0, tangentOrigin, coord);
+            transect.append(coord);
+            QGCGeo::convertNedToGeo(line.p2().y(), line.p2().x(), 0, tangentOrigin, coord);
+            transect.append(coord);
 
-        transects.append(transect);
+            transectGroup.append(transect);
+        }
+        transectGroups.append(transectGroup);
     }
 
-    _adjustTransectsToEntryPointLocation(transects);
+    if (transectGroups.isEmpty()) {
+        return;
+    }
+
+    if (_entryPoint == EntryLocationBottomLeft || _entryPoint == EntryLocationBottomRight) {
+        reverseAllGroupDirections(transectGroups);
+    }
+    if (_entryPoint == EntryLocationTopRight || _entryPoint == EntryLocationBottomRight) {
+        std::reverse(transectGroups.begin(), transectGroups.end());
+    }
 
     if (refly) {
-        _optimizeTransectsForShortestDistance(_transects.last().last().coord, transects);
+        if (_transects.isEmpty()) {
+            return;
+        }
+        optimizeGroupsForShortestDistance(_transects.last().last().coord, transectGroups);
     }
 
     if (_flyAlternateTransectsFact.rawValue().toBool()) {
-        QList<QList<QGeoCoordinate>> alternatingTransects;
-        for (int i=0; i<transects.count(); i++) {
+        GeoTransectGroups alternatingGroups;
+        for (int i = 0; i < transectGroups.count(); i++) {
             if (!(i & 1)) {
-                alternatingTransects.append(transects[i]);
+                alternatingGroups.append(transectGroups[i]);
             }
         }
-        for (int i=transects.count()-1; i>0; i--) {
+        for (int i = transectGroups.count() - 1; i > 0; i--) {
             if (i & 1) {
-                alternatingTransects.append(transects[i]);
+                alternatingGroups.append(transectGroups[i]);
             }
         }
-        transects = alternatingTransects;
+        transectGroups = alternatingGroups;
     }
 
-    // Adjust to lawnmower pattern
-    bool reverseVertices = false;
-    for (int i=0; i<transects.count(); i++) {
-        // We must reverse the vertices for every other transect in order to make a lawnmower pattern
-        QList<QGeoCoordinate> transectVertices = transects[i];
-        if (reverseVertices) {
-            reverseVertices = false;
-            QList<QGeoCoordinate> reversedVertices;
-            for (int j=transectVertices.count()-1; j>=0; j--) {
-                reversedVertices.append(transectVertices[j]);
-            }
-            transectVertices = reversedVertices;
-        } else {
-            reverseVertices = true;
+    // Adjust to lawnmower pattern by reversing every other sweep
+    for (qsizetype i = 1; i < transectGroups.count(); i += 2) {
+        reverseGroupDirection(transectGroups[i]);
+    }
+
+    struct SweepFragment
+    {
+        GeoTransect transect;
+        bool startsSweep;
+        bool endsSweep;
+    };
+
+    QList<SweepFragment> sweepFragments;
+    for (const GeoTransectGroup& group : transectGroups) {
+        for (qsizetype i = 0; i < group.count(); i++) {
+            sweepFragments.append({group[i], i == 0, i == group.count() - 1});
         }
-        transects[i] = transectVertices;
     }
 
     // Convert to CoordInfo transects and append to _transects
-    for (const QList<QGeoCoordinate>& transect : transects) {
-        QGeoCoordinate                                  coord;
-        QList<TransectStyleComplexItem::CoordInfo_t>    coordInfoTransect;
-        TransectStyleComplexItem::CoordInfo_t           coordInfo;
+    for (const SweepFragment& sweepFragment : sweepFragments) {
+        const GeoTransect& transect = sweepFragment.transect;
+        QGeoCoordinate coord;
+        QList<TransectStyleComplexItem::CoordInfo_t> coordInfoTransect;
+        TransectStyleComplexItem::CoordInfo_t coordInfo;
 
-        coordInfo = { transect[0], CoordTypeSurveyEntry };
+        coordInfo = {transect[0], CoordTypeSurveyEntry};
         coordInfoTransect.append(coordInfo);
-        coordInfo = { transect[1], CoordTypeSurveyExit };
+        coordInfo = {transect[1], CoordTypeSurveyExit};
         coordInfoTransect.append(coordInfo);
 
         // For hover and capture we need points for each camera location within the transect
@@ -832,36 +720,40 @@ void SurveyComplexItem::_rebuildTransectsPhase1WorkerSinglePolygon(bool refly)
             if (triggerDistance() < transectLength) {
                 int cInnerHoverPoints = static_cast<int>(floor(transectLength / triggerDistance()));
                 qCDebug(SurveyComplexItemLog) << "cInnerHoverPoints" << cInnerHoverPoints;
-                for (int i=0; i<cInnerHoverPoints; i++) {
+                for (int i = 0; i < cInnerHoverPoints; i++) {
                     QGeoCoordinate hoverCoord = transect[0].atDistanceAndAzimuth(triggerDistance() * (i + 1), transectAzimuth);
-                    TransectStyleComplexItem::CoordInfo_t hoverCoordInfo = { hoverCoord, CoordTypeInteriorHoverTrigger };
+                    TransectStyleComplexItem::CoordInfo_t hoverCoordInfo = {hoverCoord, CoordTypeInteriorHoverTrigger};
                     coordInfoTransect.insert(1 + i, hoverCoordInfo);
                 }
             }
         }
 
-        // Extend the transect ends for turnaround
+        // Extend the sweep ends for turnaround. Fragments within a sweep get none, since the vehicle continues
+        // straight across the concave gap to the next fragment.
         if (_hasTurnaround()) {
             QGeoCoordinate turnaroundCoord;
             double turnAroundDistance = _turnAroundDistanceFact.rawValue().toDouble();
 
-            double azimuth = transect[0].azimuthTo(transect[1]);
-            turnaroundCoord = transect[0].atDistanceAndAzimuth(-turnAroundDistance, azimuth);
-            turnaroundCoord.setAltitude(qQNaN());
-            TransectStyleComplexItem::CoordInfo_t turnaroundCoordInfo = { turnaroundCoord, CoordTypeTurnaround };
-            coordInfoTransect.prepend(turnaroundCoordInfo);
+            if (sweepFragment.startsSweep) {
+                double azimuth = transect[0].azimuthTo(transect[1]);
+                turnaroundCoord = transect[0].atDistanceAndAzimuth(-turnAroundDistance, azimuth);
+                turnaroundCoord.setAltitude(qQNaN());
+                TransectStyleComplexItem::CoordInfo_t turnaroundCoordInfo = {turnaroundCoord, CoordTypeTurnaround};
+                coordInfoTransect.prepend(turnaroundCoordInfo);
+            }
 
-            azimuth = transect.last().azimuthTo(transect[transect.count() - 2]);
-            turnaroundCoord = transect.last().atDistanceAndAzimuth(-turnAroundDistance, azimuth);
-            turnaroundCoord.setAltitude(qQNaN());
-            coordInfo = { turnaroundCoord, CoordTypeTurnaround };
-            coordInfoTransect.append(coordInfo);
+            if (sweepFragment.endsSweep) {
+                double azimuth = transect.last().azimuthTo(transect[transect.count() - 2]);
+                turnaroundCoord = transect.last().atDistanceAndAzimuth(-turnAroundDistance, azimuth);
+                turnaroundCoord.setAltitude(qQNaN());
+                coordInfo = {turnaroundCoord, CoordTypeTurnaround};
+                coordInfoTransect.append(coordInfo);
+            }
         }
 
         _transects.append(coordInfoTransect);
     }
 }
-
 
 void SurveyComplexItem::_recalcCameraShots(void)
 {
@@ -879,14 +771,14 @@ void SurveyComplexItem::_recalcCameraShots(void)
                 // We have to do it the hard way based on the mission items themselves
                 if (hoverAndCaptureEnabled()) {
                     // Count the number of camera triggers in the mission items
-                    for (const MissionItem* missionItem: _loadedMissionItems) {
+                    for (const MissionItem* missionItem : _loadedMissionItems) {
                         _cameraShots += missionItem->command() == MAV_CMD_IMAGE_START_CAPTURE ? 1 : 0;
                     }
                 } else {
                     bool waitingForTriggerStop = false;
                     QGeoCoordinate distanceStartCoord;
                     QGeoCoordinate distanceEndCoord;
-                    for (const MissionItem* missionItem: _loadedMissionItems) {
+                    for (const MissionItem* missionItem : _loadedMissionItems) {
                         if (missionItem->command() == MAV_CMD_NAV_WAYPOINT) {
                             if (waitingForTriggerStop) {
                                 distanceEndCoord = QGeoCoordinate(missionItem->param5(), missionItem->param6());
@@ -900,26 +792,35 @@ void SurveyComplexItem::_recalcCameraShots(void)
                             } else {
                                 // Trigger stop
                                 waitingForTriggerStop = false;
-                                _cameraShots += qCeil(distanceEndCoord.distanceTo(distanceStartCoord) / triggerDistance);
+                                _cameraShots += _distanceTriggerImageCount(distanceEndCoord.distanceTo(distanceStartCoord), triggerDistance);
                                 distanceStartCoord = QGeoCoordinate();
                                 distanceEndCoord = QGeoCoordinate();
                             }
                         }
                     }
-
                 }
             } else {
                 // We have transects available, calc from those
-                for (const QList<TransectStyleComplexItem::CoordInfo_t>& transect: _transects) {
-                    QGeoCoordinate firstCameraCoord, lastCameraCoord;
-                    if (_hasTurnaround() && !hoverAndCaptureEnabled()) {
-                        firstCameraCoord = transect[1].coord;
-                        lastCameraCoord = transect[transect.count() - 2].coord;
-                    } else {
-                        firstCameraCoord = transect.first().coord;
-                        lastCameraCoord = transect.last().coord;
+                // Hover and capture takes an image at the survey entry, exit and each interior hover point
+                const auto isHoverImageCoord = [](const TransectStyleComplexItem::CoordInfo_t& coordInfo) {
+                    return coordInfo.coordType == CoordTypeSurveyEntry || coordInfo.coordType == CoordTypeSurveyExit || coordInfo.coordType == CoordTypeInteriorHoverTrigger;
+                };
+                for (const QList<TransectStyleComplexItem::CoordInfo_t>& transect : _transects) {
+                    if (hoverAndCaptureEnabled()) {
+                        _cameraShots += std::count_if(transect.cbegin(), transect.cend(), isHoverImageCoord);
+                        continue;
                     }
-                    _cameraShots += qCeil(firstCameraCoord.distanceTo(lastCameraCoord) / triggerDistance);
+
+                    // Turnarounds are only present at sweep ends, so locate the survey entry/exit by type
+                    QGeoCoordinate firstCameraCoord, lastCameraCoord;
+                    for (const TransectStyleComplexItem::CoordInfo_t& coordInfo : transect) {
+                        if (coordInfo.coordType == CoordTypeSurveyEntry) {
+                            firstCameraCoord = coordInfo.coord;
+                        } else if (coordInfo.coordType == CoordTypeSurveyExit) {
+                            lastCameraCoord = coordInfo.coord;
+                        }
+                    }
+                    _cameraShots += _distanceTriggerImageCount(firstCameraCoord.distanceTo(lastCameraCoord), triggerDistance);
                 }
             }
         }
@@ -951,12 +852,12 @@ double SurveyComplexItem::timeBetweenShots(void)
     return _vehicleSpeed == 0 ? 0 : triggerDistance() / _vehicleSpeed;
 }
 
-double SurveyComplexItem::additionalTimeDelay (void) const
+double SurveyComplexItem::additionalTimeDelay(void) const
 {
     double hoverTime = 0;
 
     if (hoverAndCaptureEnabled()) {
-        for (const QList<TransectStyleComplexItem::CoordInfo_t>& transect: _transects) {
+        for (const QList<TransectStyleComplexItem::CoordInfo_t>& transect : _transects) {
             hoverTime += _hoverAndCaptureDelaySeconds * transect.count();
         }
     }

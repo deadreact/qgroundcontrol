@@ -1,26 +1,25 @@
 #include "MissionManager.h"
-#include "Vehicle.h"
-#include "VehicleLinkManager.h"
-#include "FirmwarePlugin.h"
-#include "MAVLinkProtocol.h"
+
 #include "AppMessages.h"
+#include "FirmwarePlugin.h"
+#include "MAVLinkLib.h"
+#include "MAVLinkProtocol.h"
 #include "MissionCommandTree.h"
 #include "MissionCommandUIInfo.h"
 #include "QGCLoggingCategory.h"
+#include "Vehicle.h"
+#include "VehicleLinkManager.h"
 
 QGC_LOGGING_CATEGORY(MissionManagerLog, "PlanManager.MissionManager")
 
 MissionManager::MissionManager(Vehicle* vehicle)
-    : PlanManager               (vehicle, MAV_MISSION_TYPE_MISSION)
-    , _cachedLastCurrentIndex   (-1)
+    : PlanManager(vehicle, MAV_MISSION_TYPE_MISSION)
+    , _cachedLastCurrentIndex(-1)
 {
     connect(_vehicle, &Vehicle::mavlinkMessageReceived, this, &MissionManager::_mavlinkMessageReceived);
 }
 
-MissionManager::~MissionManager()
-{
-
-}
+MissionManager::~MissionManager() {}
 
 void MissionManager::writeArduPilotGuidedMissionItem(const QGeoCoordinate& gotoCoord, bool altChangeOnly)
 {
@@ -35,30 +34,28 @@ void MissionManager::writeArduPilotGuidedMissionItem(const QGeoCoordinate& gotoC
 
     SharedLinkInterfacePtr sharedLink = _vehicle->vehicleLinkManager()->primaryLink().lock();
     if (sharedLink) {
-        mavlink_message_t       messageOut;
-        mavlink_mission_item_t  missionItem;
+        mavlink_message_t messageOut;
+        mavlink_mission_item_t missionItem;
 
         memset(&missionItem, 0, sizeof(missionItem));
-        missionItem.target_system =     _vehicle->id();
-        missionItem.target_component =  _vehicle->defaultComponentId();
-        missionItem.seq =               0;
-        missionItem.command =           MAV_CMD_NAV_WAYPOINT;
-        missionItem.param1 =            0;
-        missionItem.param2 =            0;
-        missionItem.param3 =            0;
-        missionItem.param4 =            0;
-        missionItem.x =                 gotoCoord.latitude();
-        missionItem.y =                 gotoCoord.longitude();
-        missionItem.z =                 gotoCoord.altitude();
-        missionItem.frame =             MAV_FRAME_GLOBAL_RELATIVE_ALT;
-        missionItem.current =           altChangeOnly ? 3 : 2;
-        missionItem.autocontinue =      true;
+        missionItem.target_component = _vehicle->defaultComponentId();
+        missionItem.seq = 0;
+        missionItem.command = MAV_CMD_NAV_WAYPOINT;
+        missionItem.param1 = 0;
+        missionItem.param2 = 0;
+        missionItem.param3 = 0;
+        missionItem.param4 = 0;
+        missionItem.x = gotoCoord.latitude();
+        missionItem.y = gotoCoord.longitude();
+        missionItem.z = gotoCoord.altitude();
+        missionItem.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT;
+        missionItem.current = altChangeOnly ? 3 : 2;
+        missionItem.autocontinue = true;
 
-        mavlink_msg_mission_item_encode_chan(MAVLinkProtocol::instance()->getSystemId(),
-                                             MAVLinkProtocol::getComponentId(),
-                                             sharedLink->mavlinkChannel(),
-                                             &messageOut,
-                                             &missionItem);
+        mavlink_msg_mission_item_pack_chan(
+            MAVLinkProtocol::instance()->getSystemId(), MAVLinkProtocol::getComponentId(), sharedLink->mavlinkChannel(), &messageOut, _vehicle->id(), missionItem.target_component,
+            missionItem.seq, missionItem.frame, missionItem.command, missionItem.current, missionItem.autocontinue, missionItem.param1, missionItem.param2, missionItem.param3,
+            missionItem.param4, missionItem.x, missionItem.y, missionItem.z, missionItem.mission_type);
 
         _vehicle->sendMessageOnLinkThreadSafe(sharedLink.get(), messageOut);
     }
@@ -77,7 +74,7 @@ void MissionManager::generateResumeMission(int resumeIndex)
         return;
     }
 
-    for (int i=0; i<_missionItems.count(); i++) {
+    for (int i = 0; i < _missionItems.count(); i++) {
         MissionItem* item = _missionItems[i];
         if (item->command() == MAV_CMD_DO_JUMP) {
             QGC::showAppMessage(tr("Unable to generate resume mission due to MAV_CMD_DO_JUMP command."));
@@ -98,7 +95,6 @@ void MissionManager::generateResumeMission(int resumeIndex)
                 // Found it
                 break;
             }
-
         }
     }
     resumeIndex = qMax(0, resumeIndex);
@@ -108,25 +104,14 @@ void MissionManager::generateResumeMission(int resumeIndex)
     QList<MAV_CMD> includedResumeCommands;
 
     // If any command in this list occurs before the resumeIndex it will be added to the front of the mission
-    includedResumeCommands << MAV_CMD_DO_CONTROL_VIDEO
-                           << MAV_CMD_DO_SET_ROI
-                           << MAV_CMD_DO_DIGICAM_CONFIGURE
-                           << MAV_CMD_DO_DIGICAM_CONTROL
-                           << MAV_CMD_DO_MOUNT_CONFIGURE
-                           << MAV_CMD_DO_MOUNT_CONTROL
-                           << MAV_CMD_DO_SET_CAM_TRIGG_DIST
-                           << MAV_CMD_DO_FENCE_ENABLE
-                           << MAV_CMD_IMAGE_START_CAPTURE
-                           << MAV_CMD_IMAGE_STOP_CAPTURE
-                           << MAV_CMD_VIDEO_START_CAPTURE
-                           << MAV_CMD_VIDEO_STOP_CAPTURE
-                           << MAV_CMD_DO_CHANGE_SPEED
-                           << MAV_CMD_SET_CAMERA_MODE;
+    includedResumeCommands << MAV_CMD_DO_CONTROL_VIDEO << MAV_CMD_DO_SET_ROI << MAV_CMD_DO_DIGICAM_CONFIGURE << MAV_CMD_DO_DIGICAM_CONTROL << MAV_CMD_DO_MOUNT_CONFIGURE
+                           << MAV_CMD_DO_MOUNT_CONTROL << MAV_CMD_DO_SET_CAM_TRIGG_DIST << MAV_CMD_DO_FENCE_ENABLE << MAV_CMD_IMAGE_START_CAPTURE << MAV_CMD_IMAGE_STOP_CAPTURE
+                           << MAV_CMD_VIDEO_START_CAPTURE << MAV_CMD_VIDEO_STOP_CAPTURE << MAV_CMD_DO_CHANGE_SPEED << MAV_CMD_SET_CAMERA_MODE;
 
     bool addHomePosition = _vehicle->firmwarePlugin()->sendHomePositionToVehicle();
 
     int prefixCommandCount = 0;
-    for (int i=0; i<_missionItems.count(); i++) {
+    for (int i = 0; i < _missionItems.count(); i++) {
         MissionItem* oldItem = _missionItems[i];
         const MissionCommandUIInfo* loopUiInfo = MissionCommandTree::instance()->getUIInfo(_vehicle, _vehicle->vehicleClass(), oldItem->command());
         if ((i == 0 && addHomePosition) || i >= resumeIndex || includedResumeCommands.contains(oldItem->command()) || (loopUiInfo && loopUiInfo->isTakeoffCommand())) {
@@ -144,7 +129,7 @@ void MissionManager::generateResumeMission(int resumeIndex)
     bool foundROI = false;
     bool foundCameraSetMode = false;
     bool foundCameraStartStop = false;
-    prefixCommandCount--;   // Change from count to array index
+    prefixCommandCount--;  // Change from count to array index
     while (prefixCommandCount >= 0) {
         MissionItem* resumeItem = resumeMission[prefixCommandCount];
         switch (resumeItem->command()) {
@@ -193,7 +178,7 @@ void MissionManager::generateResumeMission(int resumeIndex)
 
     // Adjust sequence numbers and current item
     int seqNum = 0;
-    for (int i=0; i<resumeMission.count(); i++) {
+    for (int i = 0; i < resumeMission.count(); i++) {
         resumeMission[i]->setSequenceNumber(seqNum++);
     }
     int setCurrentIndex = addHomePosition ? 1 : 0;
@@ -201,7 +186,7 @@ void MissionManager::generateResumeMission(int resumeIndex)
 
     // Send to vehicle
     _clearAndDeleteWriteMissionItems();
-    for (int i=0; i<resumeMission.count(); i++) {
+    for (int i = 0; i < resumeMission.count(); i++) {
         _writeMissionItems.append(new MissionItem(*resumeMission[i], this));
     }
     _resumeMission = true;
@@ -275,7 +260,7 @@ void MissionManager::_handleHeartbeat(const mavlink_message_t& message)
 {
     Q_UNUSED(message);
 
-    if (_cachedLastCurrentIndex != -1 &&  _vehicle->flightMode() == _vehicle->missionFlightMode()) {
+    if (_cachedLastCurrentIndex != -1 && _vehicle->flightMode() == _vehicle->missionFlightMode()) {
         qCDebug(MissionManagerLog) << "_handleHeartbeat updating lastCurrentIndex from cached value:" << _cachedLastCurrentIndex;
         _lastCurrentIndex = _cachedLastCurrentIndex;
         _cachedLastCurrentIndex = -1;

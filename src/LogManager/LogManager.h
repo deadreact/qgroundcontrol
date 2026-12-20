@@ -24,15 +24,18 @@ class LogManager : public QObject
 
     Q_MOC_INCLUDE("LogModel.h")
 
-    Q_PROPERTY(LogModel*    model       READ model      CONSTANT)
-    Q_PROPERTY(bool         hasError    READ hasError   NOTIFY hasErrorChanged)
-    Q_PROPERTY(QString      lastError   READ lastError  NOTIFY lastErrorChanged)
+    // clang-format off
+    Q_PROPERTY(LogModel* model READ model CONSTANT)
+
+    Q_PROPERTY(bool    hasError  READ hasError  NOTIFY hasErrorChanged)
+    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    // clang-format on
 
 public:
     ~LogManager();
 
     static LogManager* instance();
-    static LogManager* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
+    static LogManager* create(QQmlEngine*, QJSEngine*);
     static void installHandler(bool logOutput);
     static void applyEnvironmentLogLevel();
 
@@ -50,7 +53,6 @@ public:
 
     Q_INVOKABLE void writeMessages(const QString& destFile);
     Q_INVOKABLE void clearError();
-    Q_INVOKABLE void flush();
 
     static void setCaptureEnabled(bool enabled);
     static void clearCapturedMessages();

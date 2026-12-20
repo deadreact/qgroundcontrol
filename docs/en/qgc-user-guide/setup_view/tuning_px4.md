@@ -5,7 +5,6 @@ Tuning only needs to be done once, and is recommended unless you're using vehicl
 [Auto-tuning](#autotune) should generally be used for frame types and controllers that support it (multicopter, fixed wing, and hybrid VTOL fixed wing vehicles).
 The tuning UI also supports manual tuning of all controllers.
 
-
 ::: info
 During [Airframe Setup](airframe.md) you should have selected the frame that most closely matches your vehicle.
 This will usually be tuned well enough to fly, and it _may_ also be sufficiently well tuned to run autotuning.
@@ -17,7 +16,7 @@ Auto-tuning automates the process of tuning the PX4 rate and attitude controller
 
 ::: info
 This guide shows the default usage of this feature.
-Additional information and configuration can be found in the [PX4 Autotuning Guide](http://docs.px4.io/main/en/config/autotune.html) (PX4 User Guide).
+Additional information and configuration can be found in the [PX4 Autotuning Guide](https://docs.px4.io/main/en/config/autotune_mc.html) (PX4 User Guide).
 :::
 
 ### Pre-Autotuning Test
@@ -41,7 +40,7 @@ To make sure the vehicle is stable enough for auto-tuning:
 
 If the drone can stabilize itself within 2 oscillations it is ready for the auto-tuning procedure.
 
-If not, see the [PX4 User Guide > Autotuning > Troubleshooting](http://docs.px4.io/main/en/config/autotune.html#troubleshooting).
+If not, see the [PX4 User Guide > Autotuning > Troubleshooting](https://docs.px4.io/main/en/config/autotune_mc.html#troubleshooting).
 
 ### Auto-tuning procedure
 
@@ -63,7 +62,6 @@ The test steps are:
      This will guide the plane to fly in circle at constant altitude and speed.
 1. In QGroundControl, open the menu: **Vehicle setup > PID Tuning**
 
-
 1. Select either the _Rate Controller_ or _Attitude Controller_ tabs.
    Ensure that the **Autotune enabled** button is enabled (this will display the **Autotune** button and remove the manual tuning selectors).
 1. Stop moving the joysticks and click on the **Autotune** button.
@@ -75,7 +73,7 @@ The test steps are:
      PX4 will then run a 4 second test and revert the new tuning if a problem is detected.
    - **Multicopters:** Manually land and disarm to apply the new tuning parameters.
      Takeoff carefully and manually test that the vehicle is stable.
-1. If any strong oscillations occur, land immediately and follow the instructions in [PX4 User Guide > Autotuning > Troubleshooting](http://docs.px4.io/main/en/config/autotune.html#troubleshooting).
+1. If any strong oscillations occur, land immediately and follow the instructions in [PX4 User Guide > Autotuning > Troubleshooting](https://docs.px4.io/main/en/config/autotune_mc.html#troubleshooting).
 
 <br/>
 
@@ -93,7 +91,7 @@ A video of the process is shown below:
 Manual tuning is done in-flight, so your vehicle must already be tuned well enough to fly with (this is normally the case if you have selected an appropriate default airframe).
 
 The instructions below explain how you can use the manual tuning UI.
-It is designed to be read/used in conjustion with the [PX4 Manual PID Tuning Guides](http://docs.px4.io/main/en/config/autotune.html#see-also), which provide more detailed hints on the kinds of step sizes to use when changing PID values.
+It is designed to be read/used in conjustion with the [PX4 Manual PID Tuning Guides](https://docs.px4.io/main/en/config/autotune_mc.html#see-also), which provide more detailed hints on the kinds of step sizes to use when changing PID values.
 
 In overview:
 
@@ -106,7 +104,6 @@ In overview:
 1. Select the _Rate Controller_ tab.
    Ensure that the **Autotune enabled** button is is turned off.
 
-
 1. Select the _Tuning axis_ to tune: **Roll**, **Pitch** or **Yaw** (each axis is tuned separately).
 1. Fly the vehicle, observing the tracking on the chart.
    - Adjust the _Tuning Values_ (parameters) to improve the tracking shown on the graph using the slider.
@@ -115,4 +112,3 @@ In overview:
 1. Tune the other axes.
 1. Switch to the other controllers and repeat the process.
    Screenshots of the tuning pages are shown below.
-

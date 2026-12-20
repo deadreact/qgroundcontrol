@@ -3,11 +3,13 @@
 #include "FirmwarePlugin/FirmwarePlugin.h"
 #include "Vehicle.h"
 
-VehicleSupports::VehicleSupports(Vehicle *vehicle)
+VehicleSupports::VehicleSupports(Vehicle* vehicle)
     : QObject(vehicle)
     , _vehicle(vehicle)
 {
     connect(_vehicle, &Vehicle::firmwareTypeChanged, this, &VehicleSupports::terrainFrameChanged);
+    connect(_vehicle, &Vehicle::firmwareTypeChanged, this, &VehicleSupports::vtolMulticopterTakeoffChanged);
+    connect(_vehicle, &Vehicle::vehicleTypeChanged, this, &VehicleSupports::vtolMulticopterTakeoffChanged);
 }
 
 bool VehicleSupports::throttleModeCenterZero() const
@@ -78,11 +80,15 @@ bool VehicleSupports::guidedTakeoffWithAltitude() const
 bool VehicleSupports::guidedTakeoffWithoutAltitude() const
 {
     auto* fp = _vehicle->firmwarePlugin();
-    return fp->isCapable(_vehicle, FirmwarePlugin::TakeoffVehicleCapability)
-        && !fp->isCapable(_vehicle, FirmwarePlugin::GuidedTakeoffCapability);
+    return fp->isCapable(_vehicle, FirmwarePlugin::TakeoffVehicleCapability) && !fp->isCapable(_vehicle, FirmwarePlugin::GuidedTakeoffCapability);
 }
 
 bool VehicleSupports::changeHeading() const
 {
     return _vehicle->firmwarePlugin()->isCapable(_vehicle, FirmwarePlugin::ChangeHeadingCapability);
+}
+
+bool VehicleSupports::vtolMulticopterTakeoff() const
+{
+    return _vehicle->firmwarePlugin()->isCapable(_vehicle, FirmwarePlugin::VTOLMulticopterTakeoffCapability);
 }

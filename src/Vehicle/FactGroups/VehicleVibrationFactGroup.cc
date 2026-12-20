@@ -1,7 +1,9 @@
 #include "VehicleVibrationFactGroup.h"
+
+#include "MAVLinkLib.h"
 #include "Vehicle.h"
 
-VehicleVibrationFactGroup::VehicleVibrationFactGroup(QObject *parent)
+VehicleVibrationFactGroup::VehicleVibrationFactGroup(QObject* parent)
     : FactGroup(1000, QStringLiteral(":/json/Vehicle/VibrationFact.json"), parent)
 {
     _addFact(&_xAxisFact);
@@ -16,7 +18,7 @@ VehicleVibrationFactGroup::VehicleVibrationFactGroup(QObject *parent)
     _zAxisFact.setRawValue(qQNaN());
 }
 
-void VehicleVibrationFactGroup::handleMessage(Vehicle *vehicle, const mavlink_message_t &message)
+void VehicleVibrationFactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& message)
 {
     Q_UNUSED(vehicle);
 

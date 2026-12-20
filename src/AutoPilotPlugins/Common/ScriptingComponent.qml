@@ -19,7 +19,7 @@ SetupPage {
             spacing: ScreenTools.defaultFontPixelHeight * 0.75
 
             readonly property string scriptRoot: "/APM/scripts/"
-            readonly property var luaNameFilters: [ qsTr("Lua Scripts (*.lua)"), qsTr("All Files (*)") ]
+            readonly property var luaNameFilters: [ qsTr("Lua Scripts") + " (*.lua)", uploadDialog.allFilesFilter ]
             readonly property Fact scriptingEnabledFact: factController.getParameterFact(-1, "SCR_ENABLE", false)
 
             readonly property var filteredEntries: {
@@ -150,7 +150,7 @@ SetupPage {
                         radius: button.backRadius
                         border.width: button.showBorder ? 1 : 0
                         border.color: button.background.border.color
-                        color: qgcPal.buttonHighlight
+                        color: qgcPal.accent
 
                         QGCColoredImage {
                             id: downloadIcon
@@ -179,6 +179,7 @@ SetupPage {
                         QGCButton {
                             id: button
                             anchors.left: checked ? downloadIcon.right : parent.left
+                            anchors.leftMargin: checked ? leftPadding : 0
                             text: modelData
                             checkable: true
                         }
@@ -186,6 +187,7 @@ SetupPage {
                         QGCColoredImage {
                             id: deleteIcon
                             anchors.left: button.right
+                            anchors.leftMargin: button.rightPadding
                             anchors.verticalCenter: button.verticalCenter
                             width: height
                             height: button._iconHeight

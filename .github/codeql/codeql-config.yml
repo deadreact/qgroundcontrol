@@ -1,9 +1,13 @@
 name: "QGroundControl CodeQL Config"
+# workflows/codeql.yml analyzes Actions, Java/Kotlin, and Python.
+# C++ is not analyzed by CodeQL; workflows/analysis.yml runs clang-tidy and clazy.
 
 paths:
   - src
   - android/src
   - tools
+  - deploy
+  - test
   - .github
 
 paths-ignore:
@@ -20,9 +24,3 @@ paths-ignore:
 
 queries:
   - uses: security-extended
-
-query-filters:
-  - exclude:
-      # Excluded due to frequent false positives with Qt/moc-heavy call patterns.
-      # Re-evaluate before enabling if CodeQL signal quality improves.
-      id: cpp/mistyped-function-arguments

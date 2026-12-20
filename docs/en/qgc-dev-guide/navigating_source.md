@@ -9,14 +9,26 @@ Below are listed some tips to help you find what you are looking for.
 Doxygen documentation can be found at <https://api.qgroundcontrol.com/>.
 This can be easier to navigate and search than the source itself.
 
+## Ignore formatting commits in Git blame
+
+GitHub automatically uses the repository's `.git-blame-ignore-revs` file in its blame view.
+To also ignore those formatting commits in local `git blame`, run this once per clone:
+
+```sh
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
+Keep this setting local to the repository: a global setting can cause `git blame` to fail in
+repositories that do not have this file.
+
 ## Start from the top of the UI
 
 The top level window Qml UI code is found in `MainWindow.qml`. You can start here and work your way down through the UI hierarchy till you find what you are looking for.
 
 In this qml file you'll find things like:
 
-* How the toolbar is created
-* How the top level views are created: Fly, Plan, ...
+- How the toolbar is created
+- How the top level views are created: Fly, Plan, ...
 
 ## Global Search
 
