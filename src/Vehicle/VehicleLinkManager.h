@@ -17,6 +17,7 @@ class VehicleLinkManager : public QObject
     QML_ELEMENT
     QML_UNCREATABLE("")
     Q_MOC_INCLUDE("Vehicle.h")
+    Q_PROPERTY(LinkInterface *primaryLinkObject READ primaryLinkObject NOTIFY primaryLinkChanged)
     Q_PROPERTY(QString      primaryLinkName             READ primaryLinkName            WRITE setPrimaryLinkByName          NOTIFY primaryLinkChanged)
     Q_PROPERTY(QStringList  linkNames                   READ linkNames                                                      NOTIFY linkNamesChanged)
     Q_PROPERTY(QStringList  linkStatuses                READ linkStatuses                                                   NOTIFY linkStatusesChanged)
@@ -36,6 +37,7 @@ public:
     void mavlinkMessageReceived(LinkInterface *link, const mavlink_message_t &message);
     bool containsLink(LinkInterface *link);
     WeakLinkInterfacePtr primaryLink() const { return _primaryLink; }
+    LinkInterface *primaryLinkObject() const { return _primaryLink.lock().get(); }
     QString primaryLinkName() const;
     QStringList linkNames() const;
     QStringList linkStatuses() const;

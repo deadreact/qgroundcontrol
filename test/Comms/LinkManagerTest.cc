@@ -2,6 +2,7 @@
 
 #include "LinkManager.h"
 #include "MockLink.h"
+#include "UDPLink.h"
 
 #include <QtTest/QTest>
 
@@ -118,6 +119,29 @@ void LinkManagerTest::_testLinkActiveStableAcrossReconnect()
     QVERIFY(config->link() == nullptr);
 
     linkManager()->removeConfiguration(config.get());
+}
+
+void LinkManagerTest::_testProfileLink()
+{
+    auto *const manager = linkManager();
+    const QString name = QStringLiteral("UDP profile");
+    const QString host = QStringLiteral("127.0.0.1");
+    QVERIFY(!manager->openProfileLink(name, LinkConfiguration::TypeUdp, host, 70000, 0));
+    QVERIFY(!manager->openProfileLink(name, LinkConfiguration::TypeUdp, host, 14550, -1));
+    QVERIFY(!manager->profileLink());
+
+    QVERIFY(manager->openProfileLink(name, LinkConfiguration::TypeUdp, host, 14550, 0));
+    auto *const link = manager->profileLink();
+    QVERIFY(link);
+    const auto *const config = qobject_cast<const UDPConfiguration *>(link->linkConfiguration().get());
+    QVERIFY(config && config->isDynamic());
+    QCOMPARE(config->localPort(), 0);
+    QVERIFY(!manager->openProfileLink(name, LinkConfiguration::TypeTcp, host, 5760, 0));
+    QCOMPARE(manager->profileLink(), link);
+
+    QTRY_VERIFY_WITH_TIMEOUT(link->isConnected(), TestTimeout::mediumMs());
+    manager->disconnectLink(link);
+    QTRY_VERIFY_WITH_TIMEOUT(!manager->profileLink(), TestTimeout::mediumMs());
 }
 
 UT_REGISTER_TEST(LinkManagerTest, TestLabel::Integration, TestLabel::Comms)

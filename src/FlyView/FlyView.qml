@@ -18,6 +18,7 @@ import QGroundControl.Viewer3D
 Item {
     id: _root
 
+    readonly property bool _hasVideo: VehicleProfiles.current ? VehicleProfiles.current.streams.length > 0 : QGroundControl.videoManager.hasVideo
     readonly property bool _is3DMode:       QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D
     readonly property bool _keepSceneAlive: QGroundControl.settingsManager.viewer3DSettings.keepSceneAlive.rawValue
 
@@ -68,8 +69,17 @@ Item {
         bottomEdgeLeftInset:    _pipView.bottomEdgeLeftInset
     }
 
+    VehicleProfileBar {
+        id: profileBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: VehicleProfiles.buttons.length > 0 && !QGroundControl.videoManager.fullScreen
+    }
+
     Item {
         id:                 mapHolder
+        anchors.bottomMargin: profileBar.visible ? profileBar.height : 0
         anchors.fill:       parent
 
         FlyViewMap {
@@ -96,8 +106,8 @@ Item {
             anchors.margins:        _toolsMargin
             item1IsFullSettingsKey: "MainFlyWindowIsMap"
             item1:                  mapControl
-            item2:                  QGroundControl.videoManager.hasVideo ? videoControl : null
-            show:                   QGroundControl.videoManager.hasVideo && !QGroundControl.videoManager.fullScreen &&
+            item2:                  _root._hasVideo ? videoControl : null
+            show:                   _root._hasVideo && !QGroundControl.videoManager.fullScreen &&
                                         (videoControl.pipState.state === videoControl.pipState.pipState || mapControl.pipState.state === mapControl.pipState.pipState)
             z:                      QGroundControl.zOrderWidgets
 

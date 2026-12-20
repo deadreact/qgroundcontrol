@@ -10,6 +10,7 @@ class LinkManagerTest : public CommsTest
     Q_OBJECT
 
 private slots:
+    void _testProfileLink();
     void _testReconnectsDroppedAutoConnectLink();
     void _testSuppressedLinkNotReconnected();
     void _testDynamicLinkNotReconnected();

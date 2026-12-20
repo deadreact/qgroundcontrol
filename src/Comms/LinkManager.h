@@ -35,6 +35,7 @@ class LinkManager : public QObject
     QML_UNCREATABLE("")
     Q_MOC_INCLUDE("QmlObjectListModel.h")
     Q_MOC_INCLUDE("LogReplayLink.h")
+    Q_PROPERTY(LinkInterface *profileLink READ profileLink NOTIFY profileLinkChanged)
     Q_PROPERTY(bool isBluetoothAvailable READ isBluetoothAvailable NOTIFY isBluetoothAvailableChanged)
     Q_PROPERTY(QmlObjectListModel *linkConfigurations READ _qmlLinkConfigurations CONSTANT)
     Q_PROPERTY(QStringList linkTypeStrings READ linkTypeStrings CONSTANT)
@@ -63,6 +64,10 @@ public:
     /// Stop a link and suppress auto-reconnect, working whether or not a live link currently exists.
     Q_INVOKABLE void disconnectLinkConfiguration(LinkConfiguration *config);
     Q_INVOKABLE void createMavlinkForwardingSupportLink();
+    LinkInterface *profileLink() const { return _profileConfig ? _profileConfig->link() : nullptr; }
+    /// Start a transient network link owned by the link manager for a vehicle profile.
+    Q_INVOKABLE bool openProfileLink(const QString &name, LinkConfiguration::LinkType type,
+                                     const QString &host, int port, int localPort);
     /// Called to signal app shutdown. Disconnects all links while turning off auto-connect.
     Q_INVOKABLE void shutdown();
     Q_INVOKABLE LogReplayLink *startLogReplay(const QString &logFile);
@@ -114,6 +119,7 @@ public:
     static constexpr uint8_t invalidMavlinkChannel() { return std::numeric_limits<uint8_t>::max(); }
 
 signals:
+    void profileLinkChanged();
     void mavlinkSupportForwardingEnabledChanged();
     void isBluetoothAvailableChanged();
 
@@ -144,6 +150,7 @@ private:
     uint32_t _mavlinkChannelsUsedBitMask = 1;
     QString _connectionsSuspendedReason;            ///< User visible reason for suspension
 
+    SharedLinkConfigurationPtr _profileConfig;
     QMutex _linksMutex;                             ///< Protects _rgLinks access from multiple threads
     QList<SharedLinkInterfacePtr> _rgLinks;
     QList<SharedLinkConfigurationPtr> _rgLinkConfigs;

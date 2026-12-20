@@ -356,10 +356,9 @@ void UDPWorker::connectLink()
             _errorEmitted = true;
         }
 
-        // Disconnecting here on autoconnect will cause continuous error popups
-        /*if (!_udpConfig->isAutoConnect()) {
+        if (!_udpConfig->isAutoConnect()) {
             _onSocketDisconnected();
-        }*/
+        }
 
         return;
     }

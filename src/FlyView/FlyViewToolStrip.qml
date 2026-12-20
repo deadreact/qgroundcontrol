@@ -1,3 +1,4 @@
+import QtQuick
 import QtQml.Models
 
 import QGroundControl
@@ -9,9 +10,15 @@ ToolStrip {
 
     signal displayPreFlightChecklist
 
+    QGCPopupDialogFactory {
+        id: profileDialog
+        dialogComponent: Component { VehicleProfileDialog {} }
+    }
+
     FlyViewToolStripActionList {
         id: flyViewToolStripActionList
 
+        onDisplayVehicleProfiles: profileDialog.open()
         onDisplayPreFlightChecklist: _root.displayPreFlightChecklist()
     }
 

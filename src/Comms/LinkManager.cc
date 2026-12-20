@@ -102,6 +102,39 @@ void LinkManager::createConnectedLink(const LinkConfiguration *config)
     }
 }
 
+bool LinkManager::openProfileLink(const QString &name, LinkConfiguration::LinkType type,
+                                  const QString &host, int port, int localPort)
+{
+    if (profileLink() || _connectionsSuspendedMsg() || name.trimmed().isEmpty() || host.trimmed().isEmpty() || port < 1 || port > 65535) {
+        return false;
+    }
+
+    SharedLinkConfigurationPtr config;
+    if (type == LinkConfiguration::TypeTcp) {
+        auto tcp = std::make_shared<TCPConfiguration>(name);
+        tcp->setHost(host);
+        tcp->setPort(static_cast<quint16>(port));
+        config = tcp;
+    } else if (type == LinkConfiguration::TypeUdp && localPort >= 0 && localPort <= 65535) {
+        auto udp = std::make_shared<UDPConfiguration>(name);
+        udp->setLocalPort(static_cast<quint16>(localPort));
+        udp->addHost(host, static_cast<quint16>(port));
+        config = udp;
+    } else {
+        return false;
+    }
+
+    config->setDynamic();
+    if (!createConnectedLink(config)) {
+        return false;
+    }
+
+    _profileConfig = config;
+    (void) connect(_profileConfig.get(), &LinkConfiguration::linkChanged, this, &LinkManager::profileLinkChanged);
+    emit profileLinkChanged();
+    return true;
+}
+
 void LinkManager::disconnectLink(LinkInterface *link)
 {
     if (!link) {

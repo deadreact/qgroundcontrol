@@ -5,6 +5,8 @@
 
 qt_add_library(FlyViewModule STATIC)
 
+set_source_files_properties(VehicleProfiles.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_qml_module(FlyViewModule
     URI QGroundControl.FlyView
     VERSION 1.0
@@ -67,6 +69,11 @@ qt_add_qml_module(FlyViewModule
         SubChecklist.qml
         TelemetryValuesBar.qml
         TerrainProgress.qml
+        VehicleProfileBar.qml
+        VehicleProfileDialog.qml
+        VehicleProfileEditor.qml
+        VehicleProfileVideo.qml
+        VehicleProfiles.qml
         VehicleWarnings.qml
         VirtualJoystick.qml
         VTOLChecklist.qml
